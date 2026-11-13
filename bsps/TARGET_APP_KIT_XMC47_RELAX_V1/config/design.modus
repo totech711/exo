@@ -199,7 +199,7 @@
                         <Param id="modulation_function_mode" value="XMC_CCU4_SLICE_MODULATION_MODE_CLEAR_ST_OUT"/>
                         <Param id="one_match_event_sr" value="0"/>
                         <Param id="operation_mode" value="XMC_CCU4_SLICE_MODE_COMPARE"/>
-                        <Param id="output_passive_level" value="XMC_CCU4_SLICE_OUTPUT_PASSIVE_LEVEL_LOW"/>
+                        <Param id="output_passive_level" value="XMC_CCU4_SLICE_OUTPUT_PASSIVE_LEVEL_HIGH"/>
                         <Param id="override_trigger_function" value="XMC_CCU4_SLICE_EVENT_NONE"/>
                         <Param id="override_value_function" value="XMC_CCU4_SLICE_EVENT_NONE"/>
                         <Param id="period_match_event_sr" value="0"/>
@@ -212,9 +212,9 @@
                         <Param id="stop_function" value="XMC_CCU4_SLICE_EVENT_NONE"/>
                         <Param id="stop_function_mode" value="XMC_CCU4_SLICE_END_MODE_TIMER_STOP"/>
                         <Param id="timer_clear_control" value="XMC_CCU4_SLICE_TIMER_CLEAR_MODE_NEVER"/>
-                        <Param id="timer_compare_value" value="0"/>
+                        <Param id="timer_compare_value" value="4725"/>
                         <Param id="timer_initial_value" value="0"/>
-                        <Param id="timer_period_value" value="0"/>
+                        <Param id="timer_period_value" value="44999"/>
                         <Param id="trap_function" value="XMC_CCU4_SLICE_EVENT_NONE"/>
                     </Parameters>
                 </Personality>

@@ -42,56 +42,6 @@
 #include "xmc_ccu4.h"
 #include "xmc_common.h"
 
-#define SERVO_PWM_PERIOD_COUNTS  (45000U)
-#define INDEX_OPEN_US            (2100U)
-#define INDEX_CLOSED_US          (600U)
-#define POSITION_HOLD_MS         (1000U)
-
-static void index_servo_set_pulse_us(uint32_t pulse_us)
-{
-    if (pulse_us < INDEX_CLOSED_US)
-    {
-        pulse_us = INDEX_CLOSED_US;
-    }
-    else if (pulse_us > INDEX_OPEN_US)
-    {
-        pulse_us = INDEX_OPEN_US;
-    }
-
-    XMC_CCU4_SLICE_SetTimerCompareMatch(CCU42_CC41,
-                                       (uint16_t)((pulse_us * 9U) / 4U));
-    XMC_CCU4_EnableShadowTransfer(CCU42, XMC_CCU4_SHADOW_TRANSFER_SLICE_1);
-}
-
-static void index_servo_init(void)
-{
-    const XMC_CCU4_SLICE_COMPARE_CONFIG_t timer_config =
-    {
-        .timer_mode = XMC_CCU4_SLICE_TIMER_COUNT_MODE_EA,
-        .monoshot = XMC_CCU4_SLICE_TIMER_REPEAT_MODE_REPEAT,
-        .prescaler_mode = XMC_CCU4_SLICE_PRESCALER_MODE_NORMAL,
-        .prescaler_initval = XMC_CCU4_SLICE_PRESCALER_64,
-        .passive_level = XMC_CCU4_SLICE_OUTPUT_PASSIVE_LEVEL_HIGH
-    };
-    const XMC_GPIO_CONFIG_t pin_config =
-    {
-        .mode = XMC_GPIO_MODE_OUTPUT_PUSH_PULL_ALT3,
-        .output_level = XMC_GPIO_OUTPUT_LEVEL_LOW
-    };
-
-    XMC_CCU4_Init(CCU42, XMC_CCU4_SLICE_MCMS_ACTION_TRANSFER_PR_CR);
-    XMC_CCU4_SetModuleClock(CCU42, XMC_CCU4_CLOCK_SCU);
-    XMC_CCU4_SLICE_CompareInit(CCU42_CC41, &timer_config);
-    XMC_CCU4_EnableClock(CCU42, 1U);
-
-    XMC_CCU4_SLICE_SetTimerPeriodMatch(CCU42_CC41,
-                                      SERVO_PWM_PERIOD_COUNTS - 1U);
-    index_servo_set_pulse_us(INDEX_OPEN_US);
-    XMC_CCU4_SLICE_StartTimer(CCU42_CC41);
-
-    XMC_GPIO_Init(XMC_GPIO_PORT3, 13U, &pin_config);
-}
-
 int main(void)
 {
     cy_rslt_t result;
@@ -100,19 +50,22 @@ int main(void)
     if (result != CY_RSLT_SUCCESS)
     {
         CY_ASSERT(0);
-        for (;;)
-        {
-        }
     }
 
-    index_servo_init();
+    float open_pos = 2.1f;
+    float closed_pos = 0.6f;
+    float increment = 0.0f;
 
-    for (;;)
-    {
-        index_servo_set_pulse_us(INDEX_OPEN_US);
-        XMC_Delay(POSITION_HOLD_MS);
+    while (1) {
+        float dutyCycle = open_pos - increment;
+        if (dutyCycle < closed_pos) { dutyCycle = closed_pos; }
 
-        index_servo_set_pulse_us(INDEX_CLOSED_US);
-        XMC_Delay(POSITION_HOLD_MS);
+        float dutyCycle_bitVal = (dutyCycle / 1000.0f) * 2.25e6f;
+        XMC_CCU4_SLICE_SetTimerCompareMatch(CCU42_CC41, (uint16_t)dutyCycle_bitVal);
+        XMC_CCU4_EnableShadowTransfer(CCU42, XMC_CCU4_SHADOW_TRANSFER_SLICE_1);
+        XMC_Delay(250);
+
+        if (dutyCycle > closed_pos) { increment += 0.1f; }
+        else { increment = 0.0f; }
     }
 }
