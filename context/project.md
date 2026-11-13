@@ -182,6 +182,16 @@ All five robotic hand servos use **50 Hz PWM**, giving a **20 ms period**. The p
 
 Increasing the pulse width closes the thumb. Decreasing the pulse width closes the index, middle, ring, and pinky fingers.
 
+### Timer Assignments
+
+| Finger | Servo ID | PWM pin | Timer module | Slice |
+| --- | --- | --- | --- | --- |
+| Thumb | 1 | P3.13 | CCU42 | 1 |
+| Pointer (index) | 2 | P3.12 | CCU42 | 2 |
+| Middle | 3 | P3.11 | CCU42 | 3 |
+| Ring | 4 | P3.10 | CCU41 | 0 |
+| Little (pinky) | 5 | P3.9 | CCU41 | 1 |
+
 [proposal-link-1]: https://www.amazon.com/dp/B0D4Z7J63K?lv=shuf&channelId=500&plpRedirect=mhFallback
 [proposal-link-2]: https://www.hiwonder.com/products/lfd-01m?variant=39328236896343&srsltid=AYCX9vKzqMi8NJe_oY6XVkaz1nyWvJ_UgB-h-VmrRSknB2jpAA81VxCV
 [proposal-link-3]: https://www.amazon.com/dp/B0793PFGCY?lv=shuf&channelId=500&plpRedirect=mhFallback
