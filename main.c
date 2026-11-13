@@ -43,7 +43,7 @@
 #include "xmc_common.h"
 
 int main(void)
-{
+ {
     cy_rslt_t result;
 
     result = cybsp_init();
