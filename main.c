@@ -51,18 +51,18 @@ int main(void)
     }
 
     enum { THUMB, INDEX, MIDDLE, RING, PINKY, FINGER_COUNT };
-    enum { ROCK, PAPER, SCISSORS, GESTURE_COUNT };
+    enum { ROCK, SCISSORS, PAPER, GESTURE_COUNT };
 
     XMC_CCU4_SLICE_t *const timers[FINGER_COUNT] = {
         CCU42_CC41, CCU42_CC42, CCU42_CC43, CCU41_CC40, CCU41_CC41
     };
     const float positions[GESTURE_COUNT][FINGER_COUNT] = {
         [ROCK] = { 2.4f, 0.6f, 0.6f, 0.6f, 0.6f },
-        [PAPER] = { 1.1f, 2.1f, 2.1f, 2.1f, 2.1f },
-        [SCISSORS] = { 2.4f, 2.1f, 2.1f, 0.6f, 0.6f }
+        [SCISSORS] = { 2.4f, 2.1f, 2.1f, 0.6f, 0.6f },
+        [PAPER] = { 1.1f, 2.1f, 2.1f, 2.1f, 2.1f }
     };
     float dutyCycle[FINGER_COUNT] = { 1.1f, 2.1f, 2.1f, 2.1f, 2.1f };
-    float step_size = 0.00000025f;
+    float step_size = 0.005f;
     uint32_t gesture = ROCK;
 
     while (1) {
@@ -70,6 +70,7 @@ int main(void)
 
         for (uint32_t finger = THUMB; finger < FINGER_COUNT; ++finger) {
             float target = positions[gesture][finger];
+            XMC_Delay(1);
 
             if (dutyCycle[finger] < target) {
                 dutyCycle[finger] += step_size;
