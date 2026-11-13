@@ -55,22 +55,22 @@ int main(void)
     float open_pos = 2.1f;
     float closed_pos = 0.6f;
     float dutyCycle = open_pos;
-    float step = -0.01f;
+    float step_size = 0.00000025f;
+    float step = -step_size;
 
     while (1) {
         float dutyCycle_bitVal = (dutyCycle / 1000.0f) * 2.25e6f;
         XMC_CCU4_SLICE_SetTimerCompareMatch(CCU42_CC41, (uint16_t)dutyCycle_bitVal);
         XMC_CCU4_EnableShadowTransfer(CCU42, XMC_CCU4_SHADOW_TRANSFER_SLICE_1);
-        XMC_Delay(20);
 
         dutyCycle += step;
         if (dutyCycle <= closed_pos) {
             dutyCycle = closed_pos;
-            step = 0.01f;
+            step = step_size;
         }
         else if (dutyCycle >= open_pos) {
             dutyCycle = open_pos;
-            step = -0.01f;
+            step = -step_size;
         }
     }
 }
