@@ -54,18 +54,23 @@ int main(void)
 
     float open_pos = 2.1f;
     float closed_pos = 0.6f;
-    float increment = 0.0f;
+    float dutyCycle = open_pos;
+    float step = -0.01f;
 
     while (1) {
-        float dutyCycle = open_pos - increment;
-        if (dutyCycle < closed_pos) { dutyCycle = closed_pos; }
-
         float dutyCycle_bitVal = (dutyCycle / 1000.0f) * 2.25e6f;
         XMC_CCU4_SLICE_SetTimerCompareMatch(CCU42_CC41, (uint16_t)dutyCycle_bitVal);
         XMC_CCU4_EnableShadowTransfer(CCU42, XMC_CCU4_SHADOW_TRANSFER_SLICE_1);
-        XMC_Delay(250);
+        XMC_Delay(20);
 
-        if (dutyCycle > closed_pos) { increment += 0.1f; }
-        else { increment = 0.0f; }
+        dutyCycle += step;
+        if (dutyCycle <= closed_pos) {
+            dutyCycle = closed_pos;
+            step = 0.01f;
+        }
+        else if (dutyCycle >= open_pos) {
+            dutyCycle = open_pos;
+            step = -0.01f;
+        }
     }
 }
