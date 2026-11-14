@@ -39,16 +39,36 @@
 
 void arm_run(void)
 {
-    const uint16_t positions[] = { ARM_POSITION_A, ARM_POSITION_B };
-    uint32_t position = 0;
+    const uint16_t midpoint = (ARM_POSITION_A + ARM_POSITION_B) / 2U;
+    const uint16_t faster_duration = (ARM_DURATION_MS + 1U) / 2U;
+    const struct {
+        uint16_t position;
+        uint16_t duration_ms;
+        uint16_t hold_ms;
+    } steps[] = {
+        { ARM_POSITION_A, ARM_DURATION_MS, 1000U },
+        { midpoint, ARM_DURATION_MS, 1000U },
+        { ARM_POSITION_B, ARM_DURATION_MS, 1000U },
+        { midpoint, ARM_DURATION_MS, 1000U },
+        { ARM_POSITION_A, ARM_DURATION_MS, 1000U },
+        { ARM_POSITION_B, faster_duration, 1000U },
+        { ARM_POSITION_A, faster_duration, 2000U }
+    };
+    uint32_t step = 0;
+
+    if (!servo_set_torque(ARM_UART_HW, ARM_SERVO_ID, true)) {
+        CY_ASSERT(0);
+        return;
+    }
+    XMC_Delay(10U);
 
     while (1) {
-        if (!servo_move(ARM_UART_HW, ARM_SERVO_ID, positions[position], ARM_DURATION_MS)) {
+        if (!servo_move(ARM_UART_HW, ARM_SERVO_ID, steps[step].position, steps[step].duration_ms)) {
             CY_ASSERT(0);
             return;
         }
-        XMC_Delay(ARM_DURATION_MS + 500U);
-        position ^= 1U;
+        XMC_Delay((uint32_t)steps[step].duration_ms + steps[step].hold_ms);
+        if (++step == sizeof(steps) / sizeof(steps[0])) { step = 1U; }
     }
 }
 

@@ -7,6 +7,7 @@ XMCLib UART writes. It does not initialize peripherals. Call it after
 ```c
 bool servo_move(XMC_USIC_CH_t *uart, uint8_t servo_id,
                 uint16_t position, uint16_t duration_ms);
+bool servo_set_torque(XMC_USIC_CH_t *uart, uint8_t servo_id, bool enabled);
 ```
 
 - IDs: 0–253. Broadcasts are deliberately excluded from this first test.
@@ -22,13 +23,15 @@ bool servo_move(XMC_USIC_CH_t *uart, uint8_t servo_id,
 The packet is `55 55 ID 07 01 POS_L POS_H TIME_L TIME_H CHECKSUM`.
 The checksum is the low byte of the bitwise complement of the sum from ID
 through TIME_H. The library handles both FIFO and non-FIFO UART configurations.
-It implements no reads, ID assignment, torque enable, or half-duplex turnaround.
-The servo must already be powered and torque-enabled for movement.
+The torque command is `55 55 ID 04 1F ENABLE CHECKSUM`, with ENABLE equal to
+1 for torque on and 0 for torque off. The arm test enables torque for the selected
+ID once, waits 10 ms, then starts its movement sequence. It implements no reads,
+ID assignment, or half-duplex turnaround. The servo needs its external power supply.
 
 The bus interface must be electrically compatible with the XMC board, with a
 shared ground and an appropriate servo power supply. Servo feedback uses the
 same signal wire; receiving replies later requires an interface that releases
-the line. This TX-only test sends only the move command, which requires no reply.
+the line. This TX-only test sends torque and move commands, which require no replies.
 
 Protocol: [Hiwonder bus servo documentation](https://wiki.hiwonder.com/projects/ROS-Robot-Control-Board/en/latest/docs/3_RosRobot_Controller_Program_Analysis.html#hiwonder-bus-servo-communication-protocol).
 The unmodified Python implementation, wrapper, README, MIT license, exact
@@ -83,9 +86,30 @@ if you want ordinary build/program tasks to use your chosen test without argumen
 
 These example values are 2.4 degrees apart. They are not verified for this arm,
 and the first move from the current pose to A could be much larger. Verify that
-first path as well as both endpoints. The demo moves to A, waits for the travel
-duration plus 500 ms, moves to B, and repeats. The servo performs the smooth
-movement internally; the delay only spaces commands apart.
+first path as well as both endpoints. A and B are two angular targets for the
+same servo, not X and Y coordinates. The midpoint is `(A + B) / 2`, rounded down
+to an integer protocol unit. With the default `ARM_DURATION_MS=2000`, the test is:
+
+| Target | Travel time | Hold after travel |
+| --- | --- | --- |
+| A, once at startup | 2 seconds | 1 second |
+| Midpoint | 2 seconds | 1 second |
+| B | 2 seconds | 1 second |
+| Midpoint | 2 seconds | 1 second |
+| A | 2 seconds | 1 second |
+| B | 1 second | 1 second |
+| A | 1 second | 2 seconds |
+
+It then repeats from the midpoint. The last two moves use half the configured
+travel duration, rounded up to at least 1 ms. All targets stay within the A/B
+interval, including when A is greater than B. The servo performs smooth travel
+internally; the delays allow each move to finish and create observable holds.
+No wider angle range is chosen automatically.
+
+Cartesian X/Y/Z describes the gripper's location in space. Reaching a Cartesian
+target requires coordinating multiple joint angles using the arm's link lengths,
+joint axes, offsets and limits (inverse kinematics). This first test addresses
+only `ARM_SERVO_ID`; it does not implement Cartesian control.
 
 Optional build settings: `ARM_SERVO_ID`, `ARM_DURATION_MS`, and `ARM_UART` (an
 XMCLib channel or generated hardware alias). Keep the same settings on build,
@@ -99,6 +123,33 @@ connection point; the upstream wrapper's mapping of 1–6 to gripper, wrist,
 outer elbow, inner elbow, shoulder and base remains unverified for this arm.
 First verify one ID physically before coordinating multiple servos.
 
+# Troubleshooting
+
+If the arm does not move, first confirm that execution reaches `arm_run()` after
+continuing past the debugger's stop at `main`. Then verify that the generated
+configuration starts USIC1 channel 0 in UART mode and routes its TX to P2.14
+ALT2. The debug UART on P1.4/P1.5 does not configure that arm channel.
+
+With a logic analyzer at P2.14, decoding at 115200 baud, 8N1, an ID6 test using
+A=500, B=510 and duration=2000 starts by sending:
+
+```text
+55 55 06 04 1F 01 D5          torque enable, once
+55 55 06 07 01 F4 01 D0 07 25 target A
+55 55 06 07 01 F9 01 D0 07 20 midpoint
+55 55 06 07 01 FE 01 D0 07 1B target B
+```
+
+If those bytes are present at the servo signal connector but there is still no
+movement, check the servo's external supply, common ground, bus interface,
+actual ID, model/protocol, and position-control mode. A successful software write
+does not confirm receipt. The small example A/B difference is only 2.4 degrees.
+
+Changing the commanded position incrementally still produces absolute targets.
+Moving relative to the measured current position requires readback, which this
+TX-only implementation does not provide. The move-duration field already lets
+the servo interpolate between targets.
+
 # Host checks
 
 ```sh
@@ -107,5 +158,6 @@ python3 tests/run_tests.py
 
 These checks use a host C compiler and UART stubs. They verify known packet
 bytes, field bounds, rejection without transmission, FIFO backpressure, and
-alternating arm targets with the requested travel time. They do not exercise
+two movement cycles, including holds, faster travel, reversed endpoints and
+integer midpoint rounding. They do not exercise
 real hardware. Test sources are excluded from firmware discovery.

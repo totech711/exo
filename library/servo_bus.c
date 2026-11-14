@@ -1,6 +1,19 @@
 #include "servo_bus.h"
 #include <stddef.h>
 
+static bool send_packet(XMC_USIC_CH_t *uart, const uint8_t *packet, uint32_t length)
+{
+    if (uart == NULL) { return false; }
+
+    for (uint32_t i = 0; i < length; ++i) {
+        if ((uart->TBCTR & USIC_CH_TBCTR_SIZE_Msk) != 0U) {
+            while (XMC_USIC_CH_TXFIFO_IsFull(uart)) {}
+        }
+        XMC_UART_CH_Transmit(uart, packet[i]);
+    }
+    return true;
+}
+
 bool servo_bus_build_move(uint8_t packet[SERVO_BUS_MOVE_PACKET_SIZE],
                           uint8_t servo_id, uint16_t position, uint16_t duration_ms)
 {
@@ -34,11 +47,17 @@ bool servo_move(XMC_USIC_CH_t *uart, uint8_t servo_id,
         return false;
     }
 
-    for (uint32_t i = 0; i < sizeof(packet); ++i) {
-        if ((uart->TBCTR & USIC_CH_TBCTR_SIZE_Msk) != 0U) {
-            while (XMC_USIC_CH_TXFIFO_IsFull(uart)) {}
-        }
-        XMC_UART_CH_Transmit(uart, packet[i]);
-    }
-    return true;
+    return send_packet(uart, packet, sizeof(packet));
+}
+
+bool servo_set_torque(XMC_USIC_CH_t *uart, uint8_t servo_id, bool enabled)
+{
+    if (servo_id > 253U) { return false; }
+
+    uint8_t value = enabled ? 1U : 0U;
+    uint8_t packet[] = {
+        0x55U, 0x55U, servo_id, 4U, 31U, value,
+        (uint8_t)~(servo_id + 4U + 31U + value)
+    };
+    return send_packet(uart, packet, sizeof(packet));
 }

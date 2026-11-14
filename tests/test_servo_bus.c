@@ -7,15 +7,17 @@
 #include "library/servo_bus.h"
 
 XMC_USIC_CH_t test_uart;
-static uint8_t sent[64];
+static uint8_t sent[160];
 static size_t sent_count;
 static unsigned fifo_busy;
 static unsigned fifo_checks;
 static unsigned delays;
+static unsigned torque_delays;
 static jmp_buf finished;
 
 static const uint8_t move_a[] = { 0x55, 0x55, 0x06, 0x07, 0x01, 0xF4, 0x01, 0xD0, 0x07, 0x25 };
-static const uint8_t move_b[] = { 0x55, 0x55, 0x06, 0x07, 0x01, 0xFE, 0x01, 0xD0, 0x07, 0x1B };
+static const uint8_t torque_on[] = { 0x55, 0x55, 0x06, 0x04, 0x1F, 0x01, 0xD5 };
+static const uint8_t torque_off[] = { 0x55, 0x55, 0x06, 0x04, 0x1F, 0x00, 0xD6 };
 
 bool XMC_USIC_CH_TXFIFO_IsFull(XMC_USIC_CH_t *uart)
 {
@@ -39,11 +41,34 @@ void XMC_UART_CH_Transmit(XMC_USIC_CH_t *uart, uint16_t data)
 
 void XMC_Delay(uint32_t milliseconds)
 {
-    assert(milliseconds == 2500U);
-    const uint8_t *expected = (delays % 2U) == 0U ? move_a : move_b;
-    assert(sent_count == (delays + 1U) * sizeof(move_a));
-    assert(memcmp(sent + delays * sizeof(move_a), expected, sizeof(move_a)) == 0);
-    if (++delays == 4U) { longjmp(finished, 1); }
+    if (milliseconds == 10U) {
+        assert(delays == 0U && torque_delays == 0U);
+        assert(sent_count == sizeof(torque_on));
+        assert(memcmp(sent, torque_on, sizeof(torque_on)) == 0);
+        ++torque_delays;
+        return;
+    }
+    assert(torque_delays == 1U);
+    const uint16_t midpoint = (ARM_POSITION_A + ARM_POSITION_B) / 2U;
+    const uint16_t targets[] = {
+        ARM_POSITION_A, midpoint, ARM_POSITION_B, midpoint, ARM_POSITION_A,
+        ARM_POSITION_B, ARM_POSITION_A, midpoint, ARM_POSITION_B, midpoint,
+        ARM_POSITION_A, ARM_POSITION_B, ARM_POSITION_A
+    };
+    bool faster = delays == 5U || delays == 6U || delays == 11U || delays == 12U;
+    uint16_t duration = faster ? 1000U : 2000U;
+    uint32_t hold = (delays == 6U || delays == 12U) ? 2000U : 1000U;
+    assert(milliseconds == duration + hold);
+    assert(sent_count == sizeof(torque_on) + (delays + 1U) * sizeof(move_a));
+    const uint8_t *packet = sent + sizeof(torque_on) + delays * sizeof(move_a);
+    assert(packet[0] == 0x55U && packet[1] == 0x55U);
+    assert(packet[2] == 6U && packet[3] == 7U && packet[4] == 1U);
+    assert((uint16_t)(packet[5] | (packet[6] << 8)) == targets[delays]);
+    assert((uint16_t)(packet[7] | (packet[8] << 8)) == duration);
+    unsigned sum = 0;
+    for (unsigned i = 2; i < 10; ++i) { sum += packet[i]; }
+    assert((sum & 0xFFU) == 0xFFU);
+    if (++delays == sizeof(targets) / sizeof(targets[0])) { longjmp(finished, 1); }
 }
 
 int main(void)
@@ -84,8 +109,21 @@ int main(void)
     assert(memcmp(sent, move_a, sizeof(move_a)) == 0);
 
     sent_count = 0;
+    assert(!servo_set_torque(NULL, 6, true));
+    assert(!servo_set_torque(&test_uart, 254, true));
+    assert(!servo_set_torque(&test_uart, 255, false));
+    assert(sent_count == 0);
+    assert(servo_set_torque(&test_uart, 6, true));
+    assert(sent_count == sizeof(torque_on));
+    assert(memcmp(sent, torque_on, sizeof(torque_on)) == 0);
+    sent_count = 0;
+    assert(servo_set_torque(&test_uart, 6, false));
+    assert(sent_count == sizeof(torque_off));
+    assert(memcmp(sent, torque_off, sizeof(torque_off)) == 0);
+
+    sent_count = 0;
     if (setjmp(finished) == 0) { arm_run(); }
-    assert(delays == 4U);
-    puts("PASS: packets, bounds, TX-only writes, FIFO backpressure, and arm A/B timing");
+    assert(delays == 13U);
+    puts("PASS: packets, bounds, FIFO backpressure, torque enable, and two deliberate movement cycles");
     return 0;
 }
