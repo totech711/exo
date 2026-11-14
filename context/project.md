@@ -210,6 +210,63 @@ Increasing the pulse width closes the thumb. Decreasing the pulse width closes t
 - The team reports that the arm moved after configuring the UART correctly on Windows. The earlier lack of movement was resolved by that configuration change.
 - The arm test now enables torque for the selected ID, moves to A once, then repeats midpoint → B → midpoint → A → B → A. The last two moves use half the configured duration; holds are 1 second, with a 2-second hold at the end of each cycle. A and B are angular targets for one servo, not Cartesian X/Y coordinates. Coordinated X/Y/Z control will require the arm geometry and joint calibration.
 
+### Robotic Arm Move Packet
+
+`servo_bus_build_move()` in `library/servo_bus.c` constructs a 10-byte packet
+using the [Hiwonder bus servo protocol](https://wiki.hiwonder.com/projects/ROS-Robot-Control-Board/en/latest/docs/3_RosRobot_Controller_Program_Analysis.html#hiwonder-bus-servo-communication-protocol).
+For servo **ID6**, position **500**, and duration **2000 ms**, the packet is:
+
+```text
+55 55 06 07 01 F4 01 D0 07 25
+```
+
+All packet values below are hexadecimal.
+
+| Array index | Example value | Meaning |
+| --- | --- | --- |
+| `packet[0]` | `55` | First header byte |
+| `packet[1]` | `55` | Second header byte; together `55 55` marks the packet start |
+| `packet[2]` | `06` | Destination servo ID: 6 |
+| `packet[3]` | `07` | Length: 7 bytes, counting from this length byte through the checksum |
+| `packet[4]` | `01` | Move command: go to a target position within the specified duration |
+| `packet[5]` | `F4` | Position's low byte |
+| `packet[6]` | `01` | Position's high byte |
+| `packet[7]` | `D0` | Duration's low byte |
+| `packet[8]` | `07` | Duration's high byte |
+| `packet[9]` | `25` | Checksum |
+
+Position and duration each occupy two bytes because their values can exceed
+255. Both are sent **little-endian**, meaning the low byte comes first:
+
+```text
+Position: 500  = 0x01F4 -> send F4 01
+Duration: 2000 = 0x07D0 -> send D0 07
+```
+
+In C, `(uint8_t)position` keeps the lowest 8 bits, while
+`(uint8_t)(position >> 8)` extracts the upper 8 bits. Duration is split the same
+way. The receiver reconstructs either value as `low_byte + 256 * high_byte`.
+
+The checksum adds bytes **2 through 8** (ID, length, command and parameters),
+inverts the bits, and keeps the lowest byte. The two header bytes are excluded:
+
+```text
+Sum      = 0x06 + 0x07 + 0x01 + 0xF4 + 0x01 + 0xD0 + 0x07 = 0x01DA
+Low byte = 0xDA
+Invert   = 0x25
+```
+
+The code expresses this as `(uint8_t)~checksum`, equivalent to
+`(~sum) & 0xFF`. The servo can recompute the checksum to detect some transmission
+errors; this does not acknowledge successful movement.
+
+**The checksum is a full data byte, not a parity bit.** The UART uses **8N1**:
+8 data bits, no parity, and 1 stop bit. Each packet byte, including the checksum,
+is transmitted in its own UART frame with a start bit, 8 data bits and a stop
+bit. UART parity, if enabled, would add one checking bit to each frame. This
+protocol's checksum instead checks several packet fields together. Neither
+method guarantees detection of every possible error.
+
 [proposal-link-1]: https://www.amazon.com/dp/B0D4Z7J63K?lv=shuf&channelId=500&plpRedirect=mhFallback
 [proposal-link-2]: https://www.hiwonder.com/products/lfd-01m?variant=39328236896343&srsltid=AYCX9vKzqMi8NJe_oY6XVkaz1nyWvJ_UgB-h-VmrRSknB2jpAA81VxCV
 [proposal-link-3]: https://www.amazon.com/dp/B0793PFGCY?lv=shuf&channelId=500&plpRedirect=mhFallback
