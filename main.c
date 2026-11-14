@@ -1,7 +1,7 @@
 /******************************************************************************
 * File Name:   main.c
 *
-* Description: Cycle the robotic hand through rock, paper, and scissors.
+* Description: Initialize the board and run the selected demo.
 *
 * Related Document: See README.md
 *
@@ -38,7 +38,8 @@
 
 #include "cybsp.h"
 #include "cy_utils.h"
-#include "xmc_ccu4.h"
+#include "hand.h"
+#include "arm.h"
 
 int main(void)
 {
@@ -50,50 +51,9 @@ int main(void)
         CY_ASSERT(0);
     }
 
-    enum { THUMB, INDEX, MIDDLE, RING, PINKY, FINGER_COUNT };
-    enum { ROCK, PAPER, SCISSORS, GESTURE_COUNT };
-
-    XMC_CCU4_SLICE_t *const timers[FINGER_COUNT] = {
-        CCU42_CC41, CCU42_CC42, CCU42_CC43, CCU41_CC40, CCU41_CC41
-    };
-    const float positions[GESTURE_COUNT][FINGER_COUNT] = {
-        [ROCK] = { 2.4f, 0.6f, 0.6f, 0.6f, 0.6f },
-        [PAPER] = { 1.1f, 2.1f, 2.1f, 2.1f, 2.1f },
-        [SCISSORS] = { 2.4f, 2.1f, 2.1f, 0.6f, 0.6f }
-    };
-    float dutyCycle[FINGER_COUNT] = { 1.1f, 2.1f, 2.1f, 2.1f, 2.1f };
-    float step_size = 0.00000025f;
-    uint32_t gesture = ROCK;
-
-    while (1) {
-        bool reached = true;
-
-        for (uint32_t finger = THUMB; finger < FINGER_COUNT; ++finger) {
-            float target = positions[gesture][finger];
-
-            if (dutyCycle[finger] < target) {
-                dutyCycle[finger] += step_size;
-                if (dutyCycle[finger] > target) { dutyCycle[finger] = target; }
-            }
-            else if (dutyCycle[finger] > target) {
-                dutyCycle[finger] -= step_size;
-                if (dutyCycle[finger] < target) { dutyCycle[finger] = target; }
-            }
-
-            if (dutyCycle[finger] != target) { reached = false; }
-
-            float dutyCycle_bitVal = (dutyCycle[finger] / 1000.0f) * 2.25e6f;
-            XMC_CCU4_SLICE_SetTimerCompareMatch(timers[finger], (uint16_t)dutyCycle_bitVal);
-        }
-
-        XMC_CCU4_EnableShadowTransfer(CCU42,
-            XMC_CCU4_SHADOW_TRANSFER_SLICE_1 |
-            XMC_CCU4_SHADOW_TRANSFER_SLICE_2 |
-            XMC_CCU4_SHADOW_TRANSFER_SLICE_3);
-        XMC_CCU4_EnableShadowTransfer(CCU41,
-            XMC_CCU4_SHADOW_TRANSFER_SLICE_0 |
-            XMC_CCU4_SHADOW_TRANSFER_SLICE_1);
-
-        if (reached) { gesture = (gesture + 1U) % GESTURE_COUNT; }
-    }
+#if defined(APP_ARM_TEST)
+    arm_run();
+#else
+    hand_run();
+#endif
 }

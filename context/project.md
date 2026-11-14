@@ -192,6 +192,22 @@ Increasing the pulse width closes the thumb. Decreasing the pulse width closes t
 | Ring | 4 | P3.10 | CCU41 | 0 |
 | Little (pinky) | 5 | P3.9 | CCU41 | 1 |
 
+### Robotic Arm Wiring and Control
+
+- The robotic arm UART TX pin is **P2.14 (port 2, pin 14)**, replacing the earlier P3.8 and tentative P1.4 assignments.
+- Use **P2.14 ALT2 / U1C0.DOUT0**, driven by **USIC1 channel 0 (`XMC_UART1_CH0`)** in UART mode. `CAN.N4_TXD` is a separate alternate function, not UART. This mapping is listed in the [Infineon pin table](https://documentation.infineon.com/xmc4000/docs/qlo1764774603249).
+- The wire connects directly to the servo identified by the team as **ID6**, which is daisy-chained to the other five arm servos. All **six arm servos share the control connection**. The connector's signal pin and electrical interface still need verification.
+- The team reports that UART configuration is already done in ModusToolbox. Arm firmware should rely on `cybsp_init()` and the generated configuration, without adding manual UART or GPIO initialization.
+- The entry servo is identified as ID6; the remaining servo IDs and their joint assignments are not yet confirmed. The hand's ID labels above are separate from the arm's bus addresses. For a compatible servo bus, commands address each servo by ID regardless of which servo is first in the chain.
+- The arm resembles the [Hiwonder xArm 1S](https://www.hiwonder.com/products/xarm-1s?variant=32436121894999); the exact model and protocol compatibility remain unconfirmed.
+- Candidate references: [lewansoul-servo-bus README](https://github.com/austin-bowen/lewansoul-servo-bus/blob/master/README.md), [Python bus protocol implementation](https://github.com/austin-bowen/lewansoul-servo-bus/blob/master/src/python/lewansoul_servo_bus.py), and [xArm joint wrapper](https://github.com/austin-bowen/lewansoul-servo-bus/blob/master/src/python/xarm.py).
+- For the referenced Hiwonder/LewanSoul direct servo bus, configure **115200 baud, 8 data bits, no parity, 1 stop bit, no hardware flow control (8N1)**. This recommendation assumes compatible servo models; exact hardware compatibility remains unconfirmed. See the [Hiwonder bus servo protocol](https://wiki.hiwonder.com/projects/ROS-Robot-Control-Board/en/latest/docs/3_RosRobot_Controller_Program_Analysis.html#hiwonder-bus-servo-communication-protocol).
+- That protocol uses a **shared half-duplex signal wire**, carrying commands and servo replies. Readback requires a compatible interface that releases the line for replies.
+- The previously inspected local generated configuration assigned **P1.4 to debug UART RX** and **P1.5 to debug UART TX**. Synchronize the team's **P2.14 UART TX** configuration in `design.modus` before building the arm test; do not add manual peripheral configuration to the application.
+- The first C arm test is implemented in `arm.c`, with packet construction and UART transmission in `library/servo_bus.c`. The hand test is in `hand.c`. Select either with `DEMO=arm` or `DEMO=hand` (default); `main.c` only initializes the board and calls the selected test. See [build and wiring instructions](../library/README.md).
+- The arm test defaults to ID6 and a 2000 ms move duration. It requires explicit `ARM_POSITION_A` and `ARM_POSITION_B` build values because no test positions are verified yet. Position values are raw 0–1000 protocol units, not milliseconds or degrees; 500 and 510 differ by about 2.4 degrees on compatible servos. The initial path from the current position to the first target must also be verified.
+- Upstream Python files are preserved under `library/reference/` with the MIT license and pinned source revision. They are excluded from the firmware build.
+
 [proposal-link-1]: https://www.amazon.com/dp/B0D4Z7J63K?lv=shuf&channelId=500&plpRedirect=mhFallback
 [proposal-link-2]: https://www.hiwonder.com/products/lfd-01m?variant=39328236896343&srsltid=AYCX9vKzqMi8NJe_oY6XVkaz1nyWvJ_UgB-h-VmrRSknB2jpAA81VxCV
 [proposal-link-3]: https://www.amazon.com/dp/B0793PFGCY?lv=shuf&channelId=500&plpRedirect=mhFallback

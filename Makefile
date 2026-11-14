@@ -99,6 +99,23 @@ INCLUDES=
 # Add additional defines to the build process (without a leading -D).
 DEFINES=
 
+DEMO ?= hand
+ARM_UART ?= XMC_UART1_CH0
+ARM_SERVO_ID ?= 6
+ARM_DURATION_MS ?= 2000
+
+ifeq ($(DEMO),arm)
+DEFINES+=APP_ARM_TEST ARM_UART_HW=$(ARM_UART) ARM_SERVO_ID=$(ARM_SERVO_ID) ARM_DURATION_MS=$(ARM_DURATION_MS)
+ifneq ($(strip $(ARM_POSITION_A)),)
+DEFINES+=ARM_POSITION_A=$(ARM_POSITION_A)
+endif
+ifneq ($(strip $(ARM_POSITION_B)),)
+DEFINES+=ARM_POSITION_B=$(ARM_POSITION_B)
+endif
+else ifneq ($(DEMO),hand)
+$(error DEMO must be hand or arm)
+endif
+
 # Select softfp or hardfp floating point. Default is softfp.
 VFP_SELECT=
 
