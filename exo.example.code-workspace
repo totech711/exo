@@ -1,0 +1,14 @@
+{
+    "folders": [
+        { "path": "." },
+        { "path": "../mtb_shared" }
+    ],
+    "settings": {},
+    "extensions": {
+        "recommendations": [
+            "marus25.cortex-debug",
+            "infineonag.modustoolbox-for-vscode",
+            "dan-c-underwood.arm"
+        ]
+    }
+}

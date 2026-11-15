@@ -1,0 +1,67 @@
+{
+    "folders": [
+        { "name": "exo", "path": "." },
+        { "name": "mtb_shared", "path": "../mtb_shared" }
+    ],
+    "settings": {
+        "modustoolbox.toolsPath": "@TOOLS@",
+        "cortex-debug.armToolchainPath": "@COMPILER@",
+        "cortex-debug.gdbPath": "@GDB@",
+        "cortex-debug.JLinkGDBServerPath": "@JLINK@"
+    },
+    "extensions": {
+        "recommendations": ["marus25.cortex-debug", "infineonag.modustoolbox-for-vscode"]
+    },
+    "tasks": {
+        "version": "2.0.0",
+        "tasks": [
+            {
+                "label": "Exo: Build",
+                "type": "process",
+                "command": "@BASH@",
+                "args": ["--norc", "-c", "export PATH=/bin:/usr/bin:\"$PATH\"; exec \"$EXO_MAKE\" build TOOLCHAIN=GCC_ARM CONFIG=Debug \"CY_TOOLS_PATHS=$EXO_TOOLS\" \"CY_COMPILER_PATH=$EXO_GCCROOT\""],
+                "options": {
+                    "cwd": "${workspaceFolder:exo}",
+                    "env": {"EXO_MAKE": "@MAKE@", "EXO_TOOLS": "@TOOLS@", "EXO_GCCROOT": "@GCCROOT@"}
+                },
+                "problemMatcher": "$gcc",
+                "group": {"kind": "build", "isDefault": true}
+            },
+            {
+                "label": "Exo: Get libraries",
+                "type": "process",
+                "command": "@BASH@",
+                "args": ["--norc", "-c", "export PATH=/bin:/usr/bin:\"$PATH\"; exec \"$EXO_MAKE\" getlibs \"CY_TOOLS_PATHS=$EXO_TOOLS\" \"CY_COMPILER_PATH=$EXO_GCCROOT\""],
+                "options": {
+                    "cwd": "${workspaceFolder:exo}",
+                    "env": {"EXO_MAKE": "@MAKE@", "EXO_TOOLS": "@TOOLS@", "EXO_GCCROOT": "@GCCROOT@"}
+                },
+                "problemMatcher": []
+            }
+        ]
+    },
+    "launch": {
+        "version": "0.2.0",
+        "configurations": [
+            {
+                "name": "Exo: Launch (JLink)",
+                "type": "cortex-debug",
+                "request": "launch",
+                "cwd": "${workspaceFolder:exo}",
+                "executable": "${workspaceFolder:exo}/build/last_config/mtb-example-xmc-empty-app.elf",
+                "servertype": "jlink",
+                "serverpath": "@JLINK@",
+                "gdbPath": "@GDB@",
+                "armToolchainPath": "@COMPILER@",
+                "device": "XMC4700-F144x2048",
+                "interface": "swd",
+                "preLaunchCommands": ["exec-file build/last_config/mtb-example-xmc-empty-app.hex"],
+                "overrideRestartCommands": ["starti"],
+                "svdFile": "${workspaceFolder:exo}/../mtb_shared/mtb-xmclib-cat3/release-v4.7.0/CMSIS/Infineon/SVD/XMC4700.svd",
+                "runToEntryPoint": "main",
+                "preLaunchTask": "Exo: Build",
+                "showDevDebugOutput": "none"
+            }
+        ]
+    }
+}

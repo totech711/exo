@@ -26,14 +26,18 @@ build/
 Debug/
 Release/
 *_build/
+.mtbqueryapi
+.cache/
+.ninja_log
+.ninja_deps
+.modustoolbox/
+__pycache__/
 
 # Visual Studio Code
 openocd.tcl
 .vscode/
-!.vscode/settings.json
-!.vscode/tasks.json
-!.vscode/launch.json
-!.vscode/extensions.json
+*.code-workspace
+!*.example.code-workspace
 
 # IAR Embedded Workbench files
 

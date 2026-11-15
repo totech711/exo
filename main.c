@@ -1,8 +1,7 @@
 /******************************************************************************
 * File Name:   main.c
 *
-* Description: This is the source code for the XMC MCU: Empty Application
-*              Template for ModusToolbox.
+* Description: Initialize the board and run the selected demo.
 *
 * Related Document: See README.md
 *
@@ -39,21 +38,22 @@
 
 #include "cybsp.h"
 #include "cy_utils.h"
+#include "hand.h"
+#include "arm.h"
 
 int main(void)
 {
     cy_rslt_t result;
 
-    /* Initialize the device and board peripherals */
     result = cybsp_init();
     if (result != CY_RSLT_SUCCESS)
     {
         CY_ASSERT(0);
     }
 
-    for (;;)
-    {
-    }
+#if defined(APP_ARM_TEST)
+    arm_run();
+#else
+    hand_run();
+#endif
 }
-
-/* [] END OF FILE */

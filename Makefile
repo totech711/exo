@@ -99,6 +99,28 @@ INCLUDES=
 # Add additional defines to the build process (without a leading -D).
 DEFINES=
 
+DEMO ?= hand
+HAND_DURATION_MS ?= 2000
+ARM_UART ?= XMC_UART1_CH0
+ARM_SERVO_ID ?= 3
+ARM_DURATION_MS ?= 2000
+ARM_POSITION_A ?= 0
+ARM_POSITION_B ?= 1000
+
+ifeq ($(DEMO),arm)
+DEFINES+=APP_ARM_TEST ARM_UART_HW=$(ARM_UART) ARM_SERVO_ID=$(ARM_SERVO_ID) ARM_DURATION_MS=$(ARM_DURATION_MS)
+ifneq ($(strip $(ARM_POSITION_A)),)
+DEFINES+=ARM_POSITION_A=$(ARM_POSITION_A)
+endif
+ifneq ($(strip $(ARM_POSITION_B)),)
+DEFINES+=ARM_POSITION_B=$(ARM_POSITION_B)
+endif
+else ifeq ($(DEMO),hand)
+DEFINES+=HAND_DURATION_MS=$(HAND_DURATION_MS)
+else
+$(error DEMO must be hand or arm)
+endif
+
 # Select softfp or hardfp floating point. Default is softfp.
 VFP_SELECT=
 
@@ -158,7 +180,7 @@ CY_GETLIBS_SHARED_PATH=../
 #
 CY_GETLIBS_SHARED_NAME=mtb_shared
 
-# Absolute path to the compiler's "bin" directory.
+# Absolute path to the compiler directory containing "bin".
 #
 # The default depends on the selected TOOLCHAIN (GCC_ARM uses the ModusToolbox
 # IDE provided compiler by default).
