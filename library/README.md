@@ -54,6 +54,18 @@ To build and flash the hand demo with the board connected:
 make program DEMO=hand
 ```
 
+Set `HAND_DURATION_MS ?= 2000` in `Makefile` to choose the hand's transition
+duration in milliseconds (20–60000). Each transition to rock, paper or scissors
+uses that duration, with no added hold. All five fingers interpolate together
+using 20 ms delay steps; the final step is shortened if necessary. PWM remains
+50 Hz. Timing includes small software overhead and PWM update latency; physical
+servos may lag behind their requested targets. This replaces `step_size` in
+`hand.c`. Save and rebuild through VS Code, or use:
+
+```sh
+make program DEMO=hand HAND_DURATION_MS=2000
+```
+
 For the arm, configure **USIC1 channel 0 as UART**, with **P2.14 ALT2
 (`U1C0.DOUT0`)** as TX, **115200 baud, 8 data bits, no parity, 1 stop bit**, and no
 hardware flow control. `CAN.N4_TXD` is a different alternate function and will
@@ -160,4 +172,6 @@ These checks use a host C compiler and UART stubs. They verify known packet
 bytes, field bounds, rejection without transmission, FIFO backpressure, and
 two movement cycles, including holds, faster travel, reversed endpoints and
 integer midpoint rounding. They do not exercise
-real hardware. Test sources are excluded from firmware discovery.
+real hardware. Hand checks additionally cover transition duration, intermediate
+pulse widths, endpoints, gesture order and CCU4 shadow transfers, including a
+duration not divisible by 20 ms. Test sources are excluded from firmware discovery.

@@ -1,0 +1,17 @@
+{
+  "extension_dir": "/Users/tsubasao/.vscode/extensions/infineonag.modustoolbox-ai-0.8.0-darwin-arm64",
+  "workspace_path": "/Users/tsubasao/Documents/classes/EECS373/exo",
+  "projects": [
+    "exo"
+  ],
+  "device_name": "XMC4700-F144x2048",
+  "bsp_name": "APP_KIT_XMC47_RELAX_V1",
+  "board_target": "TARGET_APP_KIT_XMC47_RELAX_V1",
+  "cy_tools_path": "/Users/tsubasao/Applications/ModusToolbox/tools_3.9",
+  "modus_shell_path": "/Users/tsubasao/Applications/ModusToolbox/tools_3.9/modus-shell",
+  "tcp_port": 51766,
+  "ext_port": 51765,
+  "pid": 94231,
+  "log_level": "info",
+  "log_file": "/var/folders/2y/tfxmpvsx1dx0zj238znb1mrh0000gn/T/mtbai-logs/mtbai.log"
+}

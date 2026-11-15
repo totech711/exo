@@ -99,7 +99,8 @@ INCLUDES=
 # Add additional defines to the build process (without a leading -D).
 DEFINES=
 
-DEMO ?= arm
+DEMO ?= hand
+HAND_DURATION_MS ?= 2000
 ARM_UART ?= XMC_UART1_CH0
 ARM_SERVO_ID ?= 3
 ARM_DURATION_MS ?= 2000
@@ -114,7 +115,9 @@ endif
 ifneq ($(strip $(ARM_POSITION_B)),)
 DEFINES+=ARM_POSITION_B=$(ARM_POSITION_B)
 endif
-else ifneq ($(DEMO),hand)
+else ifeq ($(DEMO),hand)
+DEFINES+=HAND_DURATION_MS=$(HAND_DURATION_MS)
+else
 $(error DEMO must be hand or arm)
 endif
 

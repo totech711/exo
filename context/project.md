@@ -192,6 +192,35 @@ Increasing the pulse width closes the thumb. Decreasing the pulse width closes t
 | Ring | 4 | P3.10 | CCU41 | 0 |
 | Little (pinky) | 5 | P3.9 | CCU41 | 1 |
 
+### Hand Movement Duration
+
+Set the time for each gesture transition in `Makefile`:
+
+```make
+DEMO ?= hand
+HAND_DURATION_MS ?= 2000
+```
+
+`2000` means approximately 2 seconds to reach each next gesture: rock, paper,
+then scissors. The initial transition starts from the open/paper pose. Smaller
+durations request faster movement; larger durations request slower movement.
+The accepted range is 20–60000 ms. There is no added hold between gestures.
+
+`hand.c` interpolates every finger's pulse width from the previous gesture to
+the next using the same elapsed-time fraction. It calls `XMC_Delay()` in 20 ms
+steps, with a shorter final delay when needed, then updates the five compare
+values and requests shadow transfers. This replaces the CPU-loop-dependent
+`step_size`. Fingers that need to move reach their commanded endpoints together;
+fingers already at their target hold that position.
+
+The PWM frequency stays at 50 Hz. The configured duration describes the commanded
+trajectory; real timing includes loop/interrupt overhead and PWM shadow-transfer
+latency of up to a PWM period. The servos' physical response also depends on load
+and their maximum speed. No new peripheral initialization is required.
+
+Save the Makefile and use **Launch (JLink)** to rebuild and flash, or run
+`make program DEMO=hand HAND_DURATION_MS=2000` from the configured tools shell.
+
 ### Robotic Arm Wiring and Control
 
 - The robotic arm UART TX pin is **P2.14 (port 2, pin 14)**, replacing the earlier P3.8 and tentative P1.4 assignments.

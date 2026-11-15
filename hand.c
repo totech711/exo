@@ -40,6 +40,15 @@
 
 #include "hand.h"
 #include "xmc_ccu4.h"
+#include "xmc_common.h"
+
+#ifndef HAND_DURATION_MS
+#define HAND_DURATION_MS 2000
+#endif
+
+#if HAND_DURATION_MS < 20 || HAND_DURATION_MS > 60000
+#error "HAND_DURATION_MS must be in the range 20..60000."
+#endif
 
 void hand_run(void)
 {
@@ -54,40 +63,38 @@ void hand_run(void)
         [PAPER] = { 1.1f, 2.1f, 2.1f, 2.1f, 2.1f },
         [SCISSORS] = { 2.4f, 2.1f, 2.1f, 0.6f, 0.6f }
     };
-    float dutyCycle[FINGER_COUNT] = { 1.1f, 2.1f, 2.1f, 2.1f, 2.1f };
-    float step_size = 0.00000025f;
+    uint32_t previous_gesture = PAPER;
     uint32_t gesture = ROCK;
 
     while (1) {
-        bool reached = true;
+        uint32_t elapsed_ms = 0;
 
-        for (uint32_t finger = THUMB; finger < FINGER_COUNT; ++finger) {
-            float target = positions[gesture][finger];
+        while (elapsed_ms < HAND_DURATION_MS) {
+            uint32_t delay_ms = HAND_DURATION_MS - elapsed_ms;
+            if (delay_ms > 20U) { delay_ms = 20U; }
+            XMC_Delay(delay_ms);
+            elapsed_ms += delay_ms;
 
-            if (dutyCycle[finger] < target) {
-                dutyCycle[finger] += step_size;
-                if (dutyCycle[finger] > target) { dutyCycle[finger] = target; }
+            float progress = (float)elapsed_ms / HAND_DURATION_MS;
+            for (uint32_t finger = THUMB; finger < FINGER_COUNT; ++finger) {
+                float start = positions[previous_gesture][finger];
+                float target = positions[gesture][finger];
+                float pulse_ms = start + (target - start) * progress;
+                uint16_t compare = (uint16_t)(pulse_ms * 2250.0f + 0.5f);
+                XMC_CCU4_SLICE_SetTimerCompareMatch(timers[finger], compare);
             }
-            else if (dutyCycle[finger] > target) {
-                dutyCycle[finger] -= step_size;
-                if (dutyCycle[finger] < target) { dutyCycle[finger] = target; }
-            }
 
-            if (dutyCycle[finger] != target) { reached = false; }
-
-            float dutyCycle_bitVal = (dutyCycle[finger] / 1000.0f) * 2.25e6f;
-            XMC_CCU4_SLICE_SetTimerCompareMatch(timers[finger], (uint16_t)dutyCycle_bitVal);
+            XMC_CCU4_EnableShadowTransfer(CCU42,
+                XMC_CCU4_SHADOW_TRANSFER_SLICE_1 |
+                XMC_CCU4_SHADOW_TRANSFER_SLICE_2 |
+                XMC_CCU4_SHADOW_TRANSFER_SLICE_3);
+            XMC_CCU4_EnableShadowTransfer(CCU41,
+                XMC_CCU4_SHADOW_TRANSFER_SLICE_0 |
+                XMC_CCU4_SHADOW_TRANSFER_SLICE_1);
         }
 
-        XMC_CCU4_EnableShadowTransfer(CCU42,
-            XMC_CCU4_SHADOW_TRANSFER_SLICE_1 |
-            XMC_CCU4_SHADOW_TRANSFER_SLICE_2 |
-            XMC_CCU4_SHADOW_TRANSFER_SLICE_3);
-        XMC_CCU4_EnableShadowTransfer(CCU41,
-            XMC_CCU4_SHADOW_TRANSFER_SLICE_0 |
-            XMC_CCU4_SHADOW_TRANSFER_SLICE_1);
-
-        if (reached) { gesture = (gesture + 1U) % GESTURE_COUNT; }
+        previous_gesture = gesture;
+        gesture = (gesture + 1U) % GESTURE_COUNT;
     }
 }
 

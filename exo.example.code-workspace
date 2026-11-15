@@ -5,7 +5,8 @@
     ],
     "settings": {
         "C_Cpp.intelliSenseEngine": "disabled",
-        "clangd.detectExtensionConflicts": false
+        "clangd.detectExtensionConflicts": false,
+        "clangd.path": "/opt/local/bin/clangd"
     },
     "extensions": {
         "recommendations": [
