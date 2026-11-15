@@ -1,5 +1,11 @@
 # XMC&trade; MCU: Empty application template
 
+For this Exo project, start with [workspace setup and run commands](context/commands.md).
+After installing the development tools, run `python3 scripts/setup-mac.py` on Mac
+or `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup-windows.ps1`
+on Windows from the clone's folder. This detects local tool paths, fetches the
+libraries, and opens a local workspace. Select **Exo: Launch (JLink)** to debug.
+
 This is a minimal starter application template for XMC&trade; MCU devices.
 
 ## Requirements

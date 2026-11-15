@@ -3,11 +3,7 @@
         { "path": "." },
         { "path": "../mtb_shared" }
     ],
-    "settings": {
-        "C_Cpp.intelliSenseEngine": "disabled",
-        "clangd.detectExtensionConflicts": false,
-        "clangd.path": "/opt/local/bin/clangd"
-    },
+    "settings": {},
     "extensions": {
         "recommendations": [
             "marus25.cortex-debug",

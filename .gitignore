@@ -30,6 +30,8 @@ Release/
 .cache/
 .ninja_log
 .ninja_deps
+.modustoolbox/
+__pycache__/
 
 # Visual Studio Code
 openocd.tcl

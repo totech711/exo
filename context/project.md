@@ -218,7 +218,7 @@ trajectory; real timing includes loop/interrupt overhead and PWM shadow-transfer
 latency of up to a PWM period. The servos' physical response also depends on load
 and their maximum speed. No new peripheral initialization is required.
 
-Save the Makefile and use **Launch (JLink)** to rebuild and flash, or run
+Save the Makefile and use **Exo: Launch (JLink)** to rebuild and flash, or run
 `make program DEMO=hand HAND_DURATION_MS=2000` from the configured tools shell.
 
 ### Robotic Arm Wiring and Control
