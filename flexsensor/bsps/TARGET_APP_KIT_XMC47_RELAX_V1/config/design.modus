@@ -1,0 +1,814 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Configuration app="BACKEND" formatVersion="15" lastSavedWith="Configurator Backend" lastSavedWithVersion="3.90.0" toolsPackage="ModusToolbox 3.9.0" xmlns="http://cypress.com/xsd/cydesignfile_v7">
+    <Devices>
+        <Device mpn="XMC4700-F144x2048">
+            <BlockConfig>
+                <Block location="ioss[0].port[1].pin[6]">
+                    <Aliases>
+                        <Alias value="CYBSP_MMC_DAT1"/>
+                    </Aliases>
+                </Block>
+                <Block location="ioss[0].port[1].pin[7]">
+                    <Aliases>
+                        <Alias value="CYBSP_MMC_DAT2"/>
+                    </Aliases>
+                </Block>
+                <Block location="ioss[0].port[1].pin[12]">
+                    <Aliases>
+                        <Alias value="CYBSP_CAN_TX"/>
+                    </Aliases>
+                </Block>
+                <Block location="ioss[0].port[1].pin[13]">
+                    <Aliases>
+                        <Alias value="CYBSP_CAN_RX"/>
+                    </Aliases>
+                </Block>
+                <Block location="ioss[0].port[2].pin[0]">
+                    <Aliases>
+                        <Alias value="CYBSP_ETH_MDIO"/>
+                    </Aliases>
+                </Block>
+                <Block location="ioss[0].port[2].pin[1]">
+                    <Aliases>
+                        <Alias value="CYBSP_SWO"/>
+                    </Aliases>
+                </Block>
+                <Block location="ioss[0].port[2].pin[2]">
+                    <Aliases>
+                        <Alias value="CYBSP_ETH_RXD0"/>
+                    </Aliases>
+                </Block>
+                <Block location="ioss[0].port[2].pin[3]">
+                    <Aliases>
+                        <Alias value="CYBSP_ETH_RXD1"/>
+                    </Aliases>
+                </Block>
+                <Block location="ioss[0].port[2].pin[4]">
+                    <Aliases>
+                        <Alias value="CYBSP_ETH_RXER"/>
+                    </Aliases>
+                </Block>
+                <Block location="ioss[0].port[2].pin[5]">
+                    <Aliases>
+                        <Alias value="CYBSP_ETH_TXEN"/>
+                    </Aliases>
+                </Block>
+                <Block location="ioss[0].port[2].pin[7]">
+                    <Aliases>
+                        <Alias value="CYBSP_ETH_MDC"/>
+                    </Aliases>
+                </Block>
+                <Block location="ioss[0].port[2].pin[8]">
+                    <Aliases>
+                        <Alias value="CYBSP_ETH_TXD0"/>
+                    </Aliases>
+                </Block>
+                <Block location="ioss[0].port[2].pin[9]">
+                    <Aliases>
+                        <Alias value="CYBSP_ETH_TXD1"/>
+                    </Aliases>
+                </Block>
+                <Block location="ioss[0].port[3].pin[5]">
+                    <Aliases>
+                        <Alias value="CYBSP_MMC_CMD"/>
+                    </Aliases>
+                </Block>
+                <Block location="ioss[0].port[3].pin[6]">
+                    <Aliases>
+                        <Alias value="CYBSP_MMC_CLK"/>
+                    </Aliases>
+                </Block>
+                <Block location="ioss[0].port[4].pin[0]">
+                    <Aliases>
+                        <Alias value="CYBSP_MMC_DAT3"/>
+                    </Aliases>
+                </Block>
+                <Block location="ioss[0].port[4].pin[1]">
+                    <Aliases>
+                        <Alias value="CYBSP_MMC_DAT0"/>
+                    </Aliases>
+                </Block>
+                <Block location="ioss[0].port[4].pin[2]">
+                    <Aliases>
+                        <Alias value="CYBSP_QSPI_SCK"/>
+                    </Aliases>
+                </Block>
+                <Block location="ioss[0].port[4].pin[3]">
+                    <Aliases>
+                        <Alias value="CYBSP_SS"/>
+                    </Aliases>
+                </Block>
+                <Block location="ioss[0].port[4].pin[4]">
+                    <Aliases>
+                        <Alias value="CYBSP_QSPI_D3"/>
+                    </Aliases>
+                </Block>
+                <Block location="ioss[0].port[4].pin[5]">
+                    <Aliases>
+                        <Alias value="CYBSP_QSPI_D2"/>
+                    </Aliases>
+                </Block>
+                <Block location="ioss[0].port[4].pin[6]">
+                    <Aliases>
+                        <Alias value="CYBSP_QSPI_D1"/>
+                    </Aliases>
+                </Block>
+                <Block location="ioss[0].port[4].pin[7]">
+                    <Aliases>
+                        <Alias value="CYBSP_QSPI_D0"/>
+                    </Aliases>
+                </Block>
+                <Block location="ioss[0].port[15].pin[8]">
+                    <Aliases>
+                        <Alias value="CYBSP_ETH_CLK"/>
+                    </Aliases>
+                </Block>
+                <Block location="ioss[0].port[15].pin[9]">
+                    <Aliases>
+                        <Alias value="CYBSP_ETH_CRS"/>
+                    </Aliases>
+                </Block>
+                <Personality template="xmc_pin" version="1.0" instance="D3mxcMuq6wQ">
+                    <Block location="ioss[0].port[1].pin[4]" locked="true">
+                        <Aliases>
+                            <Alias value="CYBSP_DEBUG_UART_RX"/>
+                        </Aliases>
+                    </Block>
+                    <Parameters>
+                        <Param id="inFlash" value="true"/>
+                        <Param id="input_hysteresis" value="XMC_GPIO_INPUT_HYSTERESIS_STANDARD"/>
+                        <Param id="input_mode" value="XMC_GPIO_MODE_INPUT_TRISTATE"/>
+                        <Param id="io_function" value="XMC_GPIO_INPUT"/>
+                        <Param id="output_level" value="XMC_GPIO_OUTPUT_LEVEL_LOW"/>
+                        <Param id="output_mode" value="XMC_GPIO_MODE_OUTPUT_PUSH_PULL"/>
+                        <Param id="output_strength" value="XMC_GPIO_OUTPUT_STRENGTH_NONE"/>
+                    </Parameters>
+                </Personality>
+                <Personality template="xmc_pin" version="1.0" instance="PC84utH5W6A">
+                    <Block location="ioss[0].port[1].pin[5]" locked="true">
+                        <Aliases>
+                            <Alias value="CYBSP_DEBUG_UART_TX"/>
+                        </Aliases>
+                    </Block>
+                    <Parameters>
+                        <Param id="inFlash" value="true"/>
+                        <Param id="input_hysteresis" value="XMC_GPIO_INPUT_HYSTERESIS_STANDARD"/>
+                        <Param id="input_mode" value="XMC_GPIO_MODE_INPUT_TRISTATE"/>
+                        <Param id="io_function" value="XMC_GPIO_INPUT_OUTPUT"/>
+                        <Param id="output_level" value="XMC_GPIO_OUTPUT_LEVEL_LOW"/>
+                        <Param id="output_mode" value="XMC_GPIO_MODE_OUTPUT_PUSH_PULL"/>
+                        <Param id="output_strength" value="XMC_GPIO_OUTPUT_STRENGTH_NONE"/>
+                    </Parameters>
+                </Personality>
+                <Personality template="xmc_pin" version="1.0" instance="4U1rTHmk0No">
+                    <Block location="ioss[0].port[5].pin[8]" locked="true">
+                        <Aliases>
+                            <Alias value="CYBSP_USER_LED2"/>
+                        </Aliases>
+                    </Block>
+                    <Parameters>
+                        <Param id="inFlash" value="true"/>
+                        <Param id="input_hysteresis" value="XMC_GPIO_INPUT_HYSTERESIS_STANDARD"/>
+                        <Param id="input_mode" value="XMC_GPIO_MODE_INPUT_TRISTATE"/>
+                        <Param id="io_function" value="XMC_GPIO_INPUT_OUTPUT"/>
+                        <Param id="output_level" value="XMC_GPIO_OUTPUT_LEVEL_LOW"/>
+                        <Param id="output_mode" value="XMC_GPIO_MODE_OUTPUT_PUSH_PULL"/>
+                        <Param id="output_strength" value="XMC_GPIO_OUTPUT_STRENGTH_NONE"/>
+                    </Parameters>
+                </Personality>
+                <Personality template="xmc_pin" version="1.0" instance="aY4jPwF5hRc">
+                    <Block location="ioss[0].port[5].pin[9]" locked="true">
+                        <Aliases>
+                            <Alias value="CYBSP_USER_LED"/>
+                            <Alias value="CYBSP_USER_LED1"/>
+                        </Aliases>
+                    </Block>
+                    <Parameters>
+                        <Param id="inFlash" value="true"/>
+                        <Param id="input_hysteresis" value="XMC_GPIO_INPUT_HYSTERESIS_STANDARD"/>
+                        <Param id="input_mode" value="XMC_GPIO_MODE_INPUT_TRISTATE"/>
+                        <Param id="io_function" value="XMC_GPIO_INPUT_OUTPUT"/>
+                        <Param id="output_level" value="XMC_GPIO_OUTPUT_LEVEL_LOW"/>
+                        <Param id="output_mode" value="XMC_GPIO_MODE_OUTPUT_PUSH_PULL"/>
+                        <Param id="output_strength" value="XMC_GPIO_OUTPUT_STRENGTH_NONE"/>
+                    </Parameters>
+                </Personality>
+                <Personality template="xmc_pin" version="1.0" instance="7aImLDY3fkc">
+                    <Block location="ioss[0].port[14].pin[0]" locked="true"/>
+                    <Parameters>
+                        <Param id="inFlash" value="true"/>
+                        <Param id="input_hysteresis" value="XMC_GPIO_INPUT_HYSTERESIS_STANDARD"/>
+                        <Param id="input_mode" value="XMC_GPIO_MODE_INPUT_TRISTATE"/>
+                        <Param id="io_function" value="XMC_GPIO_INPUT_OUTPUT"/>
+                        <Param id="output_level" value="XMC_GPIO_OUTPUT_LEVEL_LOW"/>
+                        <Param id="output_mode" value="XMC_GPIO_MODE_OUTPUT_PUSH_PULL"/>
+                        <Param id="output_strength" value="XMC_GPIO_OUTPUT_STRENGTH_NONE"/>
+                    </Parameters>
+                </Personality>
+                <Personality template="xmc_pin" version="1.0" instance="I4tbbeWibXo">
+                    <Block location="ioss[0].port[15].pin[12]" locked="true">
+                        <Aliases>
+                            <Alias value="CYBSP_USER_BTN2"/>
+                        </Aliases>
+                    </Block>
+                    <Parameters>
+                        <Param id="inFlash" value="true"/>
+                        <Param id="input_hysteresis" value="XMC_GPIO_INPUT_HYSTERESIS_STANDARD"/>
+                        <Param id="input_mode" value="XMC_GPIO_MODE_INPUT_TRISTATE"/>
+                        <Param id="io_function" value="XMC_GPIO_INPUT"/>
+                        <Param id="output_level" value="XMC_GPIO_OUTPUT_LEVEL_LOW"/>
+                        <Param id="output_mode" value="XMC_GPIO_MODE_OUTPUT_PUSH_PULL"/>
+                        <Param id="output_strength" value="XMC_GPIO_OUTPUT_STRENGTH_NONE"/>
+                    </Parameters>
+                </Personality>
+                <Personality template="xmc_pin" version="1.0" instance="lGls21zLvBM">
+                    <Block location="ioss[0].port[15].pin[13]" locked="true">
+                        <Aliases>
+                            <Alias value="CYBSP_USER_BTN"/>
+                            <Alias value="CYBSP_USER_BTN1"/>
+                        </Aliases>
+                    </Block>
+                    <Parameters>
+                        <Param id="inFlash" value="true"/>
+                        <Param id="input_hysteresis" value="XMC_GPIO_INPUT_HYSTERESIS_STANDARD"/>
+                        <Param id="input_mode" value="XMC_GPIO_MODE_INPUT_TRISTATE"/>
+                        <Param id="io_function" value="XMC_GPIO_INPUT"/>
+                        <Param id="output_level" value="XMC_GPIO_OUTPUT_LEVEL_LOW"/>
+                        <Param id="output_mode" value="XMC_GPIO_MODE_OUTPUT_PUSH_PULL"/>
+                        <Param id="output_strength" value="XMC_GPIO_OUTPUT_STRENGTH_NONE"/>
+                    </Parameters>
+                </Personality>
+                <Personality template="xmc4_clocks" version="1.0" instance="5M3hNv-voA8">
+                    <Block location="scu[0].clock[0]" locked="true"/>
+                </Personality>
+                <Personality template="xmc4_ccuclk" version="1.0" instance="CU4TshPF8rg">
+                    <Block location="scu[0].clock[0].ccuclk[0]" locked="true"/>
+                    <Parameters>
+                        <Param id="divider" value="1"/>
+                    </Parameters>
+                </Personality>
+                <Personality template="xmc4_cpuclk" version="1.0" instance="X7dnwgCVeeY">
+                    <Block location="scu[0].clock[0].cpuclk[0]" locked="true"/>
+                    <Parameters>
+                        <Param id="divider" value="1"/>
+                    </Parameters>
+                </Personality>
+                <Personality template="xmc4_ofi" version="1.0" instance="-hZVQMKQy7Y">
+                    <Block location="scu[0].clock[0].osc_fi[0]" locked="true"/>
+                    <Parameters>
+                        <Param id="calibration_mode" value="XMC_SCU_CLOCK_FOFI_CALIBRATION_MODE_FACTORY"/>
+                        <Param id="factoryAccuracy" value="15.0"/>
+                    </Parameters>
+                </Personality>
+                <Personality template="xmc4_oschp" version="1.0" instance="XVmjwAm_Q-U">
+                    <Block location="scu[0].clock[0].osc_hp[0]" locked="true"/>
+                    <Parameters>
+                        <Param id="accuracyPpm" value="25"/>
+                        <Param id="ext_frequency" value="12.000"/>
+                        <Param id="mode" value="XMC_SCU_CLOCK_OSCHP_MODE_OSC"/>
+                    </Parameters>
+                </Personality>
+                <Personality template="xmc4_osi" version="1.0" instance="-lsexJzZPdE">
+                    <Block location="scu[0].clock[0].osc_si[0]" locked="true"/>
+                    <Parameters>
+                        <Param id="accuracy" value="10.0"/>
+                    </Parameters>
+                </Personality>
+                <Personality template="xmc4_periclk" version="1.0" instance="hUHElmGkmvg">
+                    <Block location="scu[0].clock[0].periclk[0]" locked="true"/>
+                    <Parameters>
+                        <Param id="divider" value="1"/>
+                    </Parameters>
+                </Personality>
+                <Personality template="xmc4_syspll" version="1.0" instance="5NdZwGL_1As">
+                    <Block location="scu[0].clock[0].pll_sys[0]" locked="true"/>
+                    <Parameters>
+                        <Param id="clock_source" value="XMC_SCU_CLOCK_SYSPLLCLKSRC_OSCHP"/>
+                        <Param id="configuration" value="auto"/>
+                        <Param id="syspll_frequency" value="288.000"/>
+                        <Param id="syspll_mode" value="XMC_SCU_CLOCK_SYSPLL_MODE_NORMAL"/>
+                    </Parameters>
+                </Personality>
+                <Personality template="xmc4_rtcclk" version="1.0" instance="UkGK9TVO4hA">
+                    <Block location="scu[0].clock[0].rtcclk[0]" locked="true"/>
+                    <Parameters>
+                        <Param id="clock_source" value="XMC_SCU_HIB_RTCCLKSRC_OSI"/>
+                    </Parameters>
+                </Personality>
+                <Personality template="xmc4_stdbyclk" version="1.0" instance="Sg9_kiP0tQs">
+                    <Block location="scu[0].clock[0].stdbyclk[0]" locked="true"/>
+                    <Parameters>
+                        <Param id="clock_source" value="XMC_SCU_HIB_STDBYCLKSRC_OSI"/>
+                    </Parameters>
+                </Personality>
+                <Personality template="xmc4_sysclk" version="1.0" instance="lr0J0-FWTUM">
+                    <Block location="scu[0].clock[0].sysclk[0]" locked="true"/>
+                    <Parameters>
+                        <Param id="clock_source" value="XMC_SCU_CLOCK_SYSCLKSRC_PLL"/>
+                        <Param id="divider" value="2"/>
+                    </Parameters>
+                </Personality>
+                <Personality template="xmc_uart" version="1.0" instance="0zqj7r4L8_g">
+                    <Block location="usic[0].ch[0]" locked="true">
+                        <Aliases>
+                            <Alias value="CYBSP_DEBUG_UART"/>
+                        </Aliases>
+                    </Block>
+                    <Parameters>
+                        <Param id="AlternativeInterrupt" value="false"/>
+                        <Param id="AlternativeInterruptSRSel" value="0"/>
+                        <Param id="BaudRate" value="115200"/>
+                        <Param id="BaudRateGeneratorClockSrc" value="XMC_USIC_CH_BRG_CLOCK_SOURCE_DIVIDER"/>
+                        <Param id="ClockDividerMode" value="XMC_USIC_CH_BRG_CLOCK_DIVIDER_MODE_FRACTIONAL"/>
+                        <Param id="CollisionDetectionEvent" value="false"/>
+                        <Param id="DataBits" value="8"/>
+                        <Param id="DataCollisionEnabled" value="false"/>
+                        <Param id="DataLostInterrupt" value="false"/>
+                        <Param id="ExternalClockEdge" value="XMC_USIC_CH_INPUT_COMBINATION_MODE_RISING_EDGE"/>
+                        <Param id="FormatErrorEvent" value="false"/>
+                        <Param id="FrameLength" value="8"/>
+                        <Param id="HwTransferGatingEnabled" value="false"/>
+                        <Param id="HwTransferGatingLogic" value="XMC_USIC_CH_START_TRANSMISION_ON_TDV_DX2S_0"/>
+                        <Param id="HwTransferTriggerEdge" value="XMC_USIC_CH_INPUT_COMBINATION_MODE_RISING_EDGE"/>
+                        <Param id="HwTransferTriggerEnabled" value="false"/>
+                        <Param id="Oversampling" value="16"/>
+                        <Param id="ParityMode" value="XMC_USIC_CH_PARITY_MODE_NONE"/>
+                        <Param id="ProtocolEventSRSel" value="0"/>
+                        <Param id="ReceiveBufferErrorEvent" value="false"/>
+                        <Param id="ReceiveBufferErrorEventSRSel" value="0"/>
+                        <Param id="ReceiverFrameFinishedEvent" value="false"/>
+                        <Param id="ReceiverInterrupt" value="true"/>
+                        <Param id="ReceiverInterruptSRSel" value="0"/>
+                        <Param id="ReceiverNoiseDetectionEvent" value="false"/>
+                        <Param id="ReceiverStartInterrupt" value="false"/>
+                        <Param id="RxFIFOPointer" value="0"/>
+                        <Param id="RxFIFOSize" value="XMC_USIC_CH_FIFO_DISABLED"/>
+                        <Param id="SamplePoint" value="8"/>
+                        <Param id="ShowSystemRelatedConnections" value="false"/>
+                        <Param id="StandardReceiveBufferEvent" value="false"/>
+                        <Param id="StandardReceiveBufferEventSRSel" value="0"/>
+                        <Param id="StandardTransmitBufferEvent" value="false"/>
+                        <Param id="StandardTransmitBufferEventSRSel" value="0"/>
+                        <Param id="StartAfterInit" value="true"/>
+                        <Param id="StopBits" value="1"/>
+                        <Param id="SynchronizationBreakDetectionEvent" value="false"/>
+                        <Param id="TimeMeasurementEnabled" value="false"/>
+                        <Param id="TransmitBufferErrorEvent" value="false"/>
+                        <Param id="TransmitBufferErrorEventSRSel" value="0"/>
+                        <Param id="TransmitBufferInterrupt" value="false"/>
+                        <Param id="TransmitBufferInterruptSRSel" value="0"/>
+                        <Param id="TransmitShiftInterrupt" value="false"/>
+                        <Param id="TransmitShiftInterruptSRSel" value="0"/>
+                        <Param id="TransmitterFrameFinishedEvent" value="false"/>
+                        <Param id="TxFIFOPointer" value="0"/>
+                        <Param id="TxFIFOSize" value="XMC_USIC_CH_FIFO_DISABLED"/>
+                        <Param id="configuration" value="auto"/>
+                        <Param id="inFlash" value="true"/>
+                    </Parameters>
+                </Personality>
+                <Personality template="xmc_vadc" version="1.0" instance="x7H8lruu6Gw">
+                    <Block location="vadc[0]" locked="true"/>
+                    <Parameters>
+                        <Param id="background_conversion_start_mode_id" value="WFS"/>
+                        <Param id="background_enable_autoscan_id" value="false"/>
+                        <Param id="background_enable_timer_mode_id" value="false"/>
+                        <Param id="background_enable_trigger_id" value="false"/>
+                        <Param id="background_gate_mode_id" value="A"/>
+                        <Param id="background_gating_selection_id" value="BLOCK"/>
+                        <Param id="background_load_mode_id" value="OVERWRITE"/>
+                        <Param id="background_source_priority_id" value="0"/>
+                        <Param id="background_specific_result_register_id" value="16"/>
+                        <Param id="background_trigger_edge_id" value="NONE"/>
+                        <Param id="background_trigger_mode_id" value="A"/>
+                        <Param id="external_event_enable_id_0" value="false"/>
+                        <Param id="external_event_enable_id_1" value="false"/>
+                        <Param id="external_event_enable_id_2" value="false"/>
+                        <Param id="external_event_enable_id_3" value="false"/>
+                        <Param id="external_event_select_type_0" value="GROUP_SR0"/>
+                        <Param id="external_event_select_type_1" value="GROUP_SR0"/>
+                        <Param id="external_event_select_type_2" value="GROUP_SR0"/>
+                        <Param id="external_event_select_type_3" value="GROUP_SR0"/>
+                        <Param id="function_configuration_background_source_init_id" value="false"/>
+                        <Param id="function_configuration_enable_gain_offset_calibration_id" value="true"/>
+                        <Param id="function_configuration_startup_calibration_id" value="false"/>
+                        <Param id="general_settings_analog_clock_divider_id" value="5"/>
+                        <Param id="general_settings_analog_reference_voltage_id" value="2"/>
+                        <Param id="general_settings_arbiter_clock_divider_id" value="1"/>
+                        <Param id="general_settings_boundary_value_0_id" value="0"/>
+                        <Param id="general_settings_boundary_value_1_id" value="0"/>
+                        <Param id="general_settings_configuration_settings_id" value="false"/>
+                        <Param id="general_settings_generate_result_event_id" value="false"/>
+                        <Param id="general_settings_result_accumulation_id" value="0"/>
+                        <Param id="general_settings_shs_clock_divider_id" value="1"/>
+                        <Param id="general_settings_wait_for_read_id" value="false"/>
+                        <Param id="groups_arbitration_mode_id_0" value="ALWAYS"/>
+                        <Param id="groups_arbitration_mode_id_1" value="ALWAYS"/>
+                        <Param id="groups_arbitration_mode_id_2" value="ALWAYS"/>
+                        <Param id="groups_arbitration_mode_id_3" value="ALWAYS"/>
+                        <Param id="groups_arbitration_slots_num_id_0" value="0"/>
+                        <Param id="groups_arbitration_slots_num_id_1" value="0"/>
+                        <Param id="groups_arbitration_slots_num_id_2" value="0"/>
+                        <Param id="groups_arbitration_slots_num_id_3" value="0"/>
+                        <Param id="groups_calibrate_after_each_conversion_id_0" value="false"/>
+                        <Param id="groups_calibrate_after_each_conversion_id_1" value="false"/>
+                        <Param id="groups_calibrate_after_each_conversion_id_2" value="false"/>
+                        <Param id="groups_calibrate_after_each_conversion_id_3" value="false"/>
+                        <Param id="inFlash" value="true"/>
+                        <Param id="input_classes_emux_conv_id_0" value="0"/>
+                        <Param id="input_classes_emux_conv_id_1" value="0"/>
+                        <Param id="input_classes_emux_conv_mode_id_0" value="12BIT"/>
+                        <Param id="input_classes_emux_conv_mode_id_1" value="12BIT"/>
+                        <Param id="input_classes_std_conv_id_0" value="0"/>
+                        <Param id="input_classes_std_conv_id_1" value="0"/>
+                        <Param id="input_classes_std_conv_mode_id_0" value="12BIT"/>
+                        <Param id="input_classes_std_conv_mode_id_1" value="12BIT"/>
+                        <Param id="other_additional_clock_cycle_id" value="false"/>
+                        <Param id="other_channel_assigned_0" value="0"/>
+                        <Param id="other_channel_assigned_1" value="0"/>
+                        <Param id="other_disable_sleep_mode_id" value="false"/>
+                        <Param id="other_enable_sigma_delta_loop_id_0" value="false"/>
+                        <Param id="other_enable_sigma_delta_loop_id_1" value="false"/>
+                        <Param id="other_ext_mux_group_id_0" value="0"/>
+                        <Param id="other_ext_mux_group_id_1" value="0"/>
+                        <Param id="other_sample_and_hold_id_0" value="0"/>
+                        <Param id="other_sample_and_hold_id_1" value="0"/>
+                        <Param id="sample_and_hold_calibration_order_id" value="POST"/>
+                        <Param id="sample_and_hold_cycles_between_conv_id" value="0"/>
+                        <Param id="sample_and_hold_stepper_step_enabled_0" value="false"/>
+                        <Param id="sample_and_hold_stepper_step_enabled_1" value="false"/>
+                        <Param id="sample_and_hold_stepper_step_enabled_2" value="false"/>
+                        <Param id="sample_and_hold_stepper_step_enabled_3" value="false"/>
+                        <Param id="sample_and_hold_stepper_step_enabled_4" value="false"/>
+                        <Param id="sample_and_hold_stepper_step_enabled_5" value="false"/>
+                        <Param id="sample_and_hold_stepper_step_enabled_6" value="false"/>
+                        <Param id="sample_and_hold_stepper_step_enabled_7" value="false"/>
+                        <Param id="sample_and_hold_stepper_step_group_0" value="2"/>
+                        <Param id="sample_and_hold_stepper_step_group_1" value="2"/>
+                        <Param id="sample_and_hold_stepper_step_group_2" value="2"/>
+                        <Param id="sample_and_hold_stepper_step_group_3" value="2"/>
+                        <Param id="sample_and_hold_stepper_step_group_4" value="2"/>
+                        <Param id="sample_and_hold_stepper_step_group_5" value="2"/>
+                        <Param id="sample_and_hold_stepper_step_group_6" value="2"/>
+                        <Param id="sample_and_hold_stepper_step_group_7" value="2"/>
+                    </Parameters>
+                </Personality>
+                <Personality template="xmc_vadc-group" version="1.0" instance="AGY-h40m_c8">
+                    <Block location="vadc[0].group[0]" locked="true"/>
+                    <Parameters>
+                        <Param id="group_arbitration_slot_enable_id_0" value="false"/>
+                        <Param id="group_arbitration_slot_enable_id_1" value="false"/>
+                        <Param id="group_arbitration_slot_enable_id_2" value="false"/>
+                        <Param id="group_channels_result_register_id_0" value="0"/>
+                        <Param id="group_channels_result_register_id_1" value="1"/>
+                        <Param id="group_channels_result_register_id_2" value="2"/>
+                        <Param id="group_channels_result_register_id_3" value="3"/>
+                        <Param id="group_channels_result_register_id_4" value="4"/>
+                        <Param id="group_channels_result_register_id_5" value="5"/>
+                        <Param id="group_channels_result_register_id_6" value="6"/>
+                        <Param id="group_channels_result_register_id_7" value="7"/>
+                        <Param id="group_input_classes_emux_conv_mode_id_0" value="12BIT"/>
+                        <Param id="group_input_classes_emux_conv_mode_id_1" value="12BIT"/>
+                        <Param id="group_input_classes_phase_emux_conv_id_0" value="0"/>
+                        <Param id="group_input_classes_phase_emux_conv_id_1" value="0"/>
+                        <Param id="group_input_classes_phase_std_conv_id_0" value="0"/>
+                        <Param id="group_input_classes_phase_std_conv_id_1" value="0"/>
+                        <Param id="group_input_classes_std_conv_mode_id_0" value="12BIT"/>
+                        <Param id="group_input_classes_std_conv_mode_id_1" value="12BIT"/>
+                        <Param id="group_other_boundaries_flag_activation_id_0" value="ABOVE"/>
+                        <Param id="group_other_boundaries_flag_activation_id_1" value="ABOVE"/>
+                        <Param id="group_other_boundaries_flag_activation_id_2" value="ABOVE"/>
+                        <Param id="group_other_boundaries_flag_activation_id_3" value="ABOVE"/>
+                        <Param id="group_other_boundaries_flag_enable_id_0" value="false"/>
+                        <Param id="group_other_boundaries_flag_enable_id_1" value="false"/>
+                        <Param id="group_other_boundaries_flag_enable_id_2" value="false"/>
+                        <Param id="group_other_boundaries_flag_enable_id_3" value="false"/>
+                        <Param id="group_other_boundaries_flag_invert_id_0" value="false"/>
+                        <Param id="group_other_boundaries_flag_invert_id_1" value="false"/>
+                        <Param id="group_other_boundaries_flag_invert_id_2" value="false"/>
+                        <Param id="group_other_boundaries_flag_invert_id_3" value="false"/>
+                        <Param id="group_other_boundaries_flag_operation_id_0" value="XMC_VADC_GROUP_BOUNDARY_FLAG_MODE_ENABLED"/>
+                        <Param id="group_other_boundaries_flag_operation_id_1" value="XMC_VADC_GROUP_BOUNDARY_FLAG_MODE_ENABLED"/>
+                        <Param id="group_other_boundaries_flag_operation_id_2" value="XMC_VADC_GROUP_BOUNDARY_FLAG_MODE_ENABLED"/>
+                        <Param id="group_other_boundaries_flag_operation_id_3" value="XMC_VADC_GROUP_BOUNDARY_FLAG_MODE_ENABLED"/>
+                        <Param id="group_other_boundaries_value_id_0" value="0"/>
+                        <Param id="group_other_boundaries_value_id_1" value="0"/>
+                        <Param id="group_other_mux_channel_id_0" value="false"/>
+                        <Param id="group_other_mux_channel_id_1" value="false"/>
+                        <Param id="group_other_mux_channel_id_2" value="false"/>
+                        <Param id="group_other_mux_channel_id_3" value="false"/>
+                        <Param id="group_other_mux_channel_id_4" value="false"/>
+                        <Param id="group_other_mux_channel_id_5" value="false"/>
+                        <Param id="group_other_mux_channel_id_6" value="false"/>
+                        <Param id="group_other_mux_channel_id_7" value="false"/>
+                        <Param id="group_other_mux_coding_id" value="BINARY"/>
+                        <Param id="group_other_mux_mode_id" value="SWCTRL"/>
+                        <Param id="group_other_mux_sample_time_id" value="0"/>
+                        <Param id="group_other_mux_start_id" value="0"/>
+                        <Param id="group_other_sync_id" value="5"/>
+                        <Param id="group_request_sources_assigned_channel_id_0" value="false"/>
+                        <Param id="group_request_sources_assigned_channel_id_1" value="false"/>
+                        <Param id="group_request_sources_assigned_channel_id_2" value="false"/>
+                        <Param id="group_request_sources_assigned_channel_id_3" value="false"/>
+                        <Param id="group_request_sources_assigned_channel_id_4" value="false"/>
+                        <Param id="group_request_sources_assigned_channel_id_5" value="false"/>
+                        <Param id="group_request_sources_assigned_channel_id_6" value="false"/>
+                        <Param id="group_request_sources_assigned_channel_id_7" value="false"/>
+                        <Param id="group_request_sources_autoscan_enabled_id" value="false"/>
+                        <Param id="group_request_sources_background_assigned_channel_id_0" value="false"/>
+                        <Param id="group_request_sources_background_assigned_channel_id_1" value="false"/>
+                        <Param id="group_request_sources_background_assigned_channel_id_2" value="false"/>
+                        <Param id="group_request_sources_background_assigned_channel_id_3" value="false"/>
+                        <Param id="group_request_sources_background_assigned_channel_id_4" value="false"/>
+                        <Param id="group_request_sources_background_assigned_channel_id_5" value="false"/>
+                        <Param id="group_request_sources_background_assigned_channel_id_6" value="false"/>
+                        <Param id="group_request_sources_background_assigned_channel_id_7" value="false"/>
+                        <Param id="group_request_sources_event_id_0" value="false"/>
+                        <Param id="group_request_sources_event_id_1" value="false"/>
+                        <Param id="group_request_sources_event_id_2" value="false"/>
+                        <Param id="group_request_sources_event_id_3" value="false"/>
+                        <Param id="group_request_sources_event_id_4" value="false"/>
+                        <Param id="group_request_sources_event_id_5" value="false"/>
+                        <Param id="group_request_sources_event_id_6" value="false"/>
+                        <Param id="group_request_sources_event_id_7" value="false"/>
+                        <Param id="group_request_sources_external_trigger_edge_id" value="XMC_VADC_TRIGGER_EDGE_NONE"/>
+                        <Param id="group_request_sources_external_trigger_event_id" value="XMC_VADC_TRIGGER_EDGE_NONE"/>
+                        <Param id="group_request_sources_external_trigger_id" value="false"/>
+                        <Param id="group_request_sources_gating_functionality_id" value="BLOCK"/>
+                        <Param id="group_request_sources_queue_input_id_0" value="None"/>
+                        <Param id="group_request_sources_queue_input_id_1" value="None"/>
+                        <Param id="group_request_sources_queue_input_id_2" value="None"/>
+                        <Param id="group_request_sources_queue_input_id_3" value="None"/>
+                        <Param id="group_request_sources_queue_input_id_4" value="None"/>
+                        <Param id="group_request_sources_queue_input_id_5" value="None"/>
+                        <Param id="group_request_sources_queue_input_id_6" value="None"/>
+                        <Param id="group_request_sources_queue_input_id_7" value="None"/>
+                        <Param id="group_request_sources_queue_specific_result_id" value="16"/>
+                        <Param id="group_request_sources_refill_id_0" value="false"/>
+                        <Param id="group_request_sources_refill_id_1" value="false"/>
+                        <Param id="group_request_sources_refill_id_2" value="false"/>
+                        <Param id="group_request_sources_refill_id_3" value="false"/>
+                        <Param id="group_request_sources_refill_id_4" value="false"/>
+                        <Param id="group_request_sources_refill_id_5" value="false"/>
+                        <Param id="group_request_sources_refill_id_6" value="false"/>
+                        <Param id="group_request_sources_refill_id_7" value="false"/>
+                        <Param id="group_request_sources_scan_external_trigger_id" value="false"/>
+                        <Param id="group_request_sources_scan_gating_functionality_id" value="BLOCK"/>
+                        <Param id="group_request_sources_scan_request_interrupt_id" value="false"/>
+                        <Param id="group_request_sources_scan_specific_result_id" value="16"/>
+                        <Param id="group_request_sources_scan_timer_mode_id" value="false"/>
+                        <Param id="group_request_sources_timer_mode_id" value="false"/>
+                        <Param id="group_request_sources_trigger_id_0" value="false"/>
+                        <Param id="group_request_sources_trigger_id_1" value="false"/>
+                        <Param id="group_request_sources_trigger_id_2" value="false"/>
+                        <Param id="group_request_sources_trigger_id_3" value="false"/>
+                        <Param id="group_request_sources_trigger_id_4" value="false"/>
+                        <Param id="group_request_sources_trigger_id_5" value="false"/>
+                        <Param id="group_request_sources_trigger_id_6" value="false"/>
+                        <Param id="group_request_sources_trigger_id_7" value="false"/>
+                        <Param id="group_result_registers_compare_ref_value_id_0" value="0"/>
+                        <Param id="group_result_registers_compare_ref_value_id_1" value="0"/>
+                        <Param id="group_result_registers_compare_ref_value_id_10" value="0"/>
+                        <Param id="group_result_registers_compare_ref_value_id_11" value="0"/>
+                        <Param id="group_result_registers_compare_ref_value_id_12" value="0"/>
+                        <Param id="group_result_registers_compare_ref_value_id_13" value="0"/>
+                        <Param id="group_result_registers_compare_ref_value_id_14" value="0"/>
+                        <Param id="group_result_registers_compare_ref_value_id_15" value="0"/>
+                        <Param id="group_result_registers_compare_ref_value_id_2" value="0"/>
+                        <Param id="group_result_registers_compare_ref_value_id_3" value="0"/>
+                        <Param id="group_result_registers_compare_ref_value_id_4" value="0"/>
+                        <Param id="group_result_registers_compare_ref_value_id_5" value="0"/>
+                        <Param id="group_result_registers_compare_ref_value_id_6" value="0"/>
+                        <Param id="group_result_registers_compare_ref_value_id_7" value="0"/>
+                        <Param id="group_result_registers_compare_ref_value_id_8" value="0"/>
+                        <Param id="group_result_registers_compare_ref_value_id_9" value="0"/>
+                        <Param id="group_result_registers_configure_register_id_0" value="false"/>
+                        <Param id="group_result_registers_configure_register_id_1" value="false"/>
+                        <Param id="group_result_registers_configure_register_id_10" value="false"/>
+                        <Param id="group_result_registers_configure_register_id_11" value="false"/>
+                        <Param id="group_result_registers_configure_register_id_12" value="false"/>
+                        <Param id="group_result_registers_configure_register_id_13" value="false"/>
+                        <Param id="group_result_registers_configure_register_id_14" value="false"/>
+                        <Param id="group_result_registers_configure_register_id_15" value="false"/>
+                        <Param id="group_result_registers_configure_register_id_2" value="false"/>
+                        <Param id="group_result_registers_configure_register_id_3" value="false"/>
+                        <Param id="group_result_registers_configure_register_id_4" value="false"/>
+                        <Param id="group_result_registers_configure_register_id_5" value="false"/>
+                        <Param id="group_result_registers_configure_register_id_6" value="false"/>
+                        <Param id="group_result_registers_configure_register_id_7" value="false"/>
+                        <Param id="group_result_registers_configure_register_id_8" value="false"/>
+                        <Param id="group_result_registers_configure_register_id_9" value="false"/>
+                        <Param id="group_result_registers_dmm_id_0" value="REDUCTION"/>
+                        <Param id="group_result_registers_dmm_id_1" value="REDUCTION"/>
+                        <Param id="group_result_registers_dmm_id_10" value="REDUCTION"/>
+                        <Param id="group_result_registers_dmm_id_11" value="REDUCTION"/>
+                        <Param id="group_result_registers_dmm_id_12" value="REDUCTION"/>
+                        <Param id="group_result_registers_dmm_id_13" value="REDUCTION"/>
+                        <Param id="group_result_registers_dmm_id_14" value="REDUCTION"/>
+                        <Param id="group_result_registers_dmm_id_15" value="REDUCTION"/>
+                        <Param id="group_result_registers_dmm_id_2" value="REDUCTION"/>
+                        <Param id="group_result_registers_dmm_id_3" value="REDUCTION"/>
+                        <Param id="group_result_registers_dmm_id_4" value="REDUCTION"/>
+                        <Param id="group_result_registers_dmm_id_5" value="REDUCTION"/>
+                        <Param id="group_result_registers_dmm_id_6" value="REDUCTION"/>
+                        <Param id="group_result_registers_dmm_id_7" value="REDUCTION"/>
+                        <Param id="group_result_registers_dmm_id_8" value="REDUCTION"/>
+                        <Param id="group_result_registers_dmm_id_9" value="REDUCTION"/>
+                        <Param id="group_result_registers_enable_fifo_id_0" value="false"/>
+                        <Param id="group_result_registers_enable_fifo_id_1" value="false"/>
+                        <Param id="group_result_registers_enable_fifo_id_10" value="false"/>
+                        <Param id="group_result_registers_enable_fifo_id_11" value="false"/>
+                        <Param id="group_result_registers_enable_fifo_id_12" value="false"/>
+                        <Param id="group_result_registers_enable_fifo_id_13" value="false"/>
+                        <Param id="group_result_registers_enable_fifo_id_14" value="false"/>
+                        <Param id="group_result_registers_enable_fifo_id_15" value="false"/>
+                        <Param id="group_result_registers_enable_fifo_id_2" value="false"/>
+                        <Param id="group_result_registers_enable_fifo_id_3" value="false"/>
+                        <Param id="group_result_registers_enable_fifo_id_4" value="false"/>
+                        <Param id="group_result_registers_enable_fifo_id_5" value="false"/>
+                        <Param id="group_result_registers_enable_fifo_id_6" value="false"/>
+                        <Param id="group_result_registers_enable_fifo_id_7" value="false"/>
+                        <Param id="group_result_registers_enable_fifo_id_8" value="false"/>
+                        <Param id="group_result_registers_enable_fifo_id_9" value="false"/>
+                        <Param id="group_result_registers_enable_wfr_id_0" value="false"/>
+                        <Param id="group_result_registers_enable_wfr_id_1" value="false"/>
+                        <Param id="group_result_registers_enable_wfr_id_10" value="false"/>
+                        <Param id="group_result_registers_enable_wfr_id_11" value="false"/>
+                        <Param id="group_result_registers_enable_wfr_id_12" value="false"/>
+                        <Param id="group_result_registers_enable_wfr_id_13" value="false"/>
+                        <Param id="group_result_registers_enable_wfr_id_14" value="false"/>
+                        <Param id="group_result_registers_enable_wfr_id_15" value="false"/>
+                        <Param id="group_result_registers_enable_wfr_id_2" value="false"/>
+                        <Param id="group_result_registers_enable_wfr_id_3" value="false"/>
+                        <Param id="group_result_registers_enable_wfr_id_4" value="false"/>
+                        <Param id="group_result_registers_enable_wfr_id_5" value="false"/>
+                        <Param id="group_result_registers_enable_wfr_id_6" value="false"/>
+                        <Param id="group_result_registers_enable_wfr_id_7" value="false"/>
+                        <Param id="group_result_registers_enable_wfr_id_8" value="false"/>
+                        <Param id="group_result_registers_enable_wfr_id_9" value="false"/>
+                        <Param id="group_result_registers_external_event_enable_id_0_0" value="false"/>
+                        <Param id="group_result_registers_external_event_enable_id_0_1" value="false"/>
+                        <Param id="group_result_registers_external_event_enable_id_0_2" value="false"/>
+                        <Param id="group_result_registers_external_event_enable_id_0_3" value="false"/>
+                        <Param id="group_result_registers_external_event_enable_id_10_0" value="false"/>
+                        <Param id="group_result_registers_external_event_enable_id_10_1" value="false"/>
+                        <Param id="group_result_registers_external_event_enable_id_10_2" value="false"/>
+                        <Param id="group_result_registers_external_event_enable_id_10_3" value="false"/>
+                        <Param id="group_result_registers_external_event_enable_id_11_0" value="false"/>
+                        <Param id="group_result_registers_external_event_enable_id_11_1" value="false"/>
+                        <Param id="group_result_registers_external_event_enable_id_11_2" value="false"/>
+                        <Param id="group_result_registers_external_event_enable_id_11_3" value="false"/>
+                        <Param id="group_result_registers_external_event_enable_id_12_0" value="false"/>
+                        <Param id="group_result_registers_external_event_enable_id_12_1" value="false"/>
+                        <Param id="group_result_registers_external_event_enable_id_12_2" value="false"/>
+                        <Param id="group_result_registers_external_event_enable_id_12_3" value="false"/>
+                        <Param id="group_result_registers_external_event_enable_id_13_0" value="false"/>
+                        <Param id="group_result_registers_external_event_enable_id_13_1" value="false"/>
+                        <Param id="group_result_registers_external_event_enable_id_13_2" value="false"/>
+                        <Param id="group_result_registers_external_event_enable_id_13_3" value="false"/>
+                        <Param id="group_result_registers_external_event_enable_id_14_0" value="false"/>
+                        <Param id="group_result_registers_external_event_enable_id_14_1" value="false"/>
+                        <Param id="group_result_registers_external_event_enable_id_14_2" value="false"/>
+                        <Param id="group_result_registers_external_event_enable_id_14_3" value="false"/>
+                        <Param id="group_result_registers_external_event_enable_id_15_0" value="false"/>
+                        <Param id="group_result_registers_external_event_enable_id_15_1" value="false"/>
+                        <Param id="group_result_registers_external_event_enable_id_15_2" value="false"/>
+                        <Param id="group_result_registers_external_event_enable_id_15_3" value="false"/>
+                        <Param id="group_result_registers_external_event_enable_id_1_0" value="false"/>
+                        <Param id="group_result_registers_external_event_enable_id_1_1" value="false"/>
+                        <Param id="group_result_registers_external_event_enable_id_1_2" value="false"/>
+                        <Param id="group_result_registers_external_event_enable_id_1_3" value="false"/>
+                        <Param id="group_result_registers_external_event_enable_id_2_0" value="false"/>
+                        <Param id="group_result_registers_external_event_enable_id_2_1" value="false"/>
+                        <Param id="group_result_registers_external_event_enable_id_2_2" value="false"/>
+                        <Param id="group_result_registers_external_event_enable_id_2_3" value="false"/>
+                        <Param id="group_result_registers_external_event_enable_id_3_0" value="false"/>
+                        <Param id="group_result_registers_external_event_enable_id_3_1" value="false"/>
+                        <Param id="group_result_registers_external_event_enable_id_3_2" value="false"/>
+                        <Param id="group_result_registers_external_event_enable_id_3_3" value="false"/>
+                        <Param id="group_result_registers_external_event_enable_id_4_0" value="false"/>
+                        <Param id="group_result_registers_external_event_enable_id_4_1" value="false"/>
+                        <Param id="group_result_registers_external_event_enable_id_4_2" value="false"/>
+                        <Param id="group_result_registers_external_event_enable_id_4_3" value="false"/>
+                        <Param id="group_result_registers_external_event_enable_id_5_0" value="false"/>
+                        <Param id="group_result_registers_external_event_enable_id_5_1" value="false"/>
+                        <Param id="group_result_registers_external_event_enable_id_5_2" value="false"/>
+                        <Param id="group_result_registers_external_event_enable_id_5_3" value="false"/>
+                        <Param id="group_result_registers_external_event_enable_id_6_0" value="false"/>
+                        <Param id="group_result_registers_external_event_enable_id_6_1" value="false"/>
+                        <Param id="group_result_registers_external_event_enable_id_6_2" value="false"/>
+                        <Param id="group_result_registers_external_event_enable_id_6_3" value="false"/>
+                        <Param id="group_result_registers_external_event_enable_id_7_0" value="false"/>
+                        <Param id="group_result_registers_external_event_enable_id_7_1" value="false"/>
+                        <Param id="group_result_registers_external_event_enable_id_7_2" value="false"/>
+                        <Param id="group_result_registers_external_event_enable_id_7_3" value="false"/>
+                        <Param id="group_result_registers_external_event_enable_id_8_0" value="false"/>
+                        <Param id="group_result_registers_external_event_enable_id_8_1" value="false"/>
+                        <Param id="group_result_registers_external_event_enable_id_8_2" value="false"/>
+                        <Param id="group_result_registers_external_event_enable_id_8_3" value="false"/>
+                        <Param id="group_result_registers_external_event_enable_id_9_0" value="false"/>
+                        <Param id="group_result_registers_external_event_enable_id_9_1" value="false"/>
+                        <Param id="group_result_registers_external_event_enable_id_9_2" value="false"/>
+                        <Param id="group_result_registers_external_event_enable_id_9_3" value="false"/>
+                        <Param id="group_result_registers_filter_type_id_0" value="0"/>
+                        <Param id="group_result_registers_filter_type_id_1" value="0"/>
+                        <Param id="group_result_registers_filter_type_id_10" value="0"/>
+                        <Param id="group_result_registers_filter_type_id_11" value="0"/>
+                        <Param id="group_result_registers_filter_type_id_12" value="0"/>
+                        <Param id="group_result_registers_filter_type_id_13" value="0"/>
+                        <Param id="group_result_registers_filter_type_id_14" value="0"/>
+                        <Param id="group_result_registers_filter_type_id_15" value="0"/>
+                        <Param id="group_result_registers_filter_type_id_2" value="0"/>
+                        <Param id="group_result_registers_filter_type_id_3" value="0"/>
+                        <Param id="group_result_registers_filter_type_id_4" value="0"/>
+                        <Param id="group_result_registers_filter_type_id_5" value="0"/>
+                        <Param id="group_result_registers_filter_type_id_6" value="0"/>
+                        <Param id="group_result_registers_filter_type_id_7" value="0"/>
+                        <Param id="group_result_registers_filter_type_id_8" value="0"/>
+                        <Param id="group_result_registers_filter_type_id_9" value="0"/>
+                        <Param id="group_result_registers_number_of_results_id_0" value="0"/>
+                        <Param id="group_result_registers_number_of_results_id_1" value="0"/>
+                        <Param id="group_result_registers_number_of_results_id_10" value="0"/>
+                        <Param id="group_result_registers_number_of_results_id_11" value="0"/>
+                        <Param id="group_result_registers_number_of_results_id_12" value="0"/>
+                        <Param id="group_result_registers_number_of_results_id_13" value="0"/>
+                        <Param id="group_result_registers_number_of_results_id_14" value="0"/>
+                        <Param id="group_result_registers_number_of_results_id_15" value="0"/>
+                        <Param id="group_result_registers_number_of_results_id_2" value="0"/>
+                        <Param id="group_result_registers_number_of_results_id_3" value="0"/>
+                        <Param id="group_result_registers_number_of_results_id_4" value="0"/>
+                        <Param id="group_result_registers_number_of_results_id_5" value="0"/>
+                        <Param id="group_result_registers_number_of_results_id_6" value="0"/>
+                        <Param id="group_result_registers_number_of_results_id_7" value="0"/>
+                        <Param id="group_result_registers_number_of_results_id_8" value="0"/>
+                        <Param id="group_result_registers_number_of_results_id_9" value="0"/>
+                        <Param id="group_result_registers_request_sources_only_id_0" value="false"/>
+                        <Param id="group_result_registers_request_sources_only_id_1" value="false"/>
+                        <Param id="group_result_registers_request_sources_only_id_10" value="false"/>
+                        <Param id="group_result_registers_request_sources_only_id_11" value="false"/>
+                        <Param id="group_result_registers_request_sources_only_id_12" value="false"/>
+                        <Param id="group_result_registers_request_sources_only_id_13" value="false"/>
+                        <Param id="group_result_registers_request_sources_only_id_14" value="false"/>
+                        <Param id="group_result_registers_request_sources_only_id_15" value="false"/>
+                        <Param id="group_result_registers_request_sources_only_id_2" value="false"/>
+                        <Param id="group_result_registers_request_sources_only_id_3" value="false"/>
+                        <Param id="group_result_registers_request_sources_only_id_4" value="false"/>
+                        <Param id="group_result_registers_request_sources_only_id_5" value="false"/>
+                        <Param id="group_result_registers_request_sources_only_id_6" value="false"/>
+                        <Param id="group_result_registers_request_sources_only_id_7" value="false"/>
+                        <Param id="group_result_registers_request_sources_only_id_8" value="false"/>
+                        <Param id="group_result_registers_request_sources_only_id_9" value="false"/>
+                        <Param id="group_result_registers_result_event_id_0" value="false"/>
+                        <Param id="group_result_registers_result_event_id_1" value="false"/>
+                        <Param id="group_result_registers_result_event_id_10" value="false"/>
+                        <Param id="group_result_registers_result_event_id_11" value="false"/>
+                        <Param id="group_result_registers_result_event_id_12" value="false"/>
+                        <Param id="group_result_registers_result_event_id_13" value="false"/>
+                        <Param id="group_result_registers_result_event_id_14" value="false"/>
+                        <Param id="group_result_registers_result_event_id_15" value="false"/>
+                        <Param id="group_result_registers_result_event_id_2" value="false"/>
+                        <Param id="group_result_registers_result_event_id_3" value="false"/>
+                        <Param id="group_result_registers_result_event_id_4" value="false"/>
+                        <Param id="group_result_registers_result_event_id_5" value="false"/>
+                        <Param id="group_result_registers_result_event_id_6" value="false"/>
+                        <Param id="group_result_registers_result_event_id_7" value="false"/>
+                        <Param id="group_result_registers_result_event_id_8" value="false"/>
+                        <Param id="group_result_registers_result_event_id_9" value="false"/>
+                        <Param id="inFlash" value="true"/>
+                    </Parameters>
+                </Personality>
+                <Personality template="xmc_vadc-ch" version="1.0" instance="tMn-hkyQWfk">
+                    <Block location="vadc[0].group[0].ch[0]" locked="true"/>
+                    <Parameters>
+                        <Param id="group_channels_alias_value_for_conversion_requests_id" value="XMC_VADC_CHANNEL_ALIAS_DISABLED"/>
+                        <Param id="group_channels_assign_channel_to_group_request_id" value="false"/>
+                        <Param id="group_channels_broken_wire_detection_channel_id" value="XMC_VADC_CHANNEL_BWDCH_VAGND"/>
+                        <Param id="group_channels_enable_additional_preparation_phase_id" value="false"/>
+                        <Param id="group_channels_enable_alternate_reference_input_id" value="false"/>
+                        <Param id="group_channels_generate_channel_event_id" value="XMC_VADC_CHANNEL_EVGEN_NEVER"/>
+                        <Param id="group_channels_input_class_id" value="XMC_VADC_CHANNEL_CONV_GROUP_CLASS0"/>
+                        <Param id="group_channels_lower_boundary_id" value="XMC_VADC_CHANNEL_BOUNDARY_GROUP_BOUND0"/>
+                        <Param id="group_channels_request_synchronized_conversion_id" value="false"/>
+                        <Param id="group_channels_result_target_background_source_id" value="0"/>
+                        <Param id="group_channels_store_results_id" value="XMC_VADC_RESULT_ALIGN_LEFT"/>
+                        <Param id="group_channels_upper_boundary_id" value="XMC_VADC_CHANNEL_BOUNDARY_GROUP_BOUND0"/>
+                        <Param id="inFlash" value="true"/>
+                    </Parameters>
+                </Personality>
+            </BlockConfig>
+            <Netlist>
+                <Net>
+                    <Port name="ioss[0].port[1].pin[4].digital_in[0]"/>
+                    <Port name="usic[0].ch[0].dx0[0]"/>
+                </Net>
+                <Net>
+                    <Port name="ioss[0].port[1].pin[5].digital_out[0]"/>
+                    <Port name="usic[0].ch[0].dout0[0]"/>
+                </Net>
+                <Net>
+                    <Port name="ioss[0].port[14].pin[0].analog[0]"/>
+                    <Port name="vadc[0].group[0].ch[0].ch[0]"/>
+                </Net>
+            </Netlist>
+        </Device>
+    </Devices>
+</Configuration>
