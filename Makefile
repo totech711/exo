@@ -99,11 +99,11 @@ INCLUDES=
 # Add additional defines to the build process (without a leading -D).
 DEFINES=
 
-DEMO ?= hand
+DEMO ?= arm
 HAND_DURATION_MS ?= 5000
 ARM_UART ?= XMC_UART1_CH0
-ARM_SERVO_ID ?= 3
-ARM_DURATION_MS ?= 2000
+ARM_SERVO_ID ?= 5
+ARM_DURATION_MS ?= 4000
 ARM_POSITION_A ?= 0
 ARM_POSITION_B ?= 1000
 ROB_UART ?= XMC_UART0_CH0
