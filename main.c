@@ -38,8 +38,9 @@
 
 #include "cybsp.h"
 #include "cy_utils.h"
-#include "hand.h"
-#include "arm.h"
+#include "modules/hand.h"
+#include "modules/arm.h"
+#include "modules/robot.h"
 
 int main(void)
 {
@@ -53,6 +54,8 @@ int main(void)
 
 #if defined(APP_ARM_TEST)
     arm_run();
+#elif defined(APP_ROB_TEST)
+    rob_run();
 #else
     hand_run();
 #endif

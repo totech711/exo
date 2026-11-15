@@ -100,12 +100,13 @@ INCLUDES=
 DEFINES=
 
 DEMO ?= hand
-HAND_DURATION_MS ?= 2000
+HAND_DURATION_MS ?= 5000
 ARM_UART ?= XMC_UART1_CH0
 ARM_SERVO_ID ?= 3
 ARM_DURATION_MS ?= 2000
 ARM_POSITION_A ?= 0
 ARM_POSITION_B ?= 1000
+ROB_UART ?= XMC_UART0_CH0
 
 ifeq ($(DEMO),arm)
 DEFINES+=APP_ARM_TEST ARM_UART_HW=$(ARM_UART) ARM_SERVO_ID=$(ARM_SERVO_ID) ARM_DURATION_MS=$(ARM_DURATION_MS)
@@ -117,8 +118,10 @@ DEFINES+=ARM_POSITION_B=$(ARM_POSITION_B)
 endif
 else ifeq ($(DEMO),hand)
 DEFINES+=HAND_DURATION_MS=$(HAND_DURATION_MS)
+else ifeq ($(DEMO),rob)
+DEFINES+=APP_ROB_TEST XBEE_UART_HW=$(ROB_UART)
 else
-$(error DEMO must be hand or arm)
+$(error DEMO must be hand, arm, or rob)
 endif
 
 # Select softfp or hardfp floating point. Default is softfp.

@@ -36,7 +36,7 @@
 *                                                                              
 *****************************************************************************/
 
-#if !defined(APP_ARM_TEST)
+#if !defined(APP_ARM_TEST) && !defined(APP_ROB_TEST)
 
 #include "hand.h"
 #include "xmc_ccu4.h"

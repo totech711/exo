@@ -45,7 +45,7 @@ Select **Exo: Launch (JLink)** in the generated local workspace to build and deb
 using this computer's detected tools.
 
 `main.c` remains the only entry point. It calls `cybsp_init()` once, then either
-calls `hand_run()` from `hand.c` (default) or `arm_run()` from `arm.c`.
+calls `hand_run()` from `modules/hand.c` (default) or `arm_run()` from `modules/arm.c`.
 Select the demo using the `DEMO` build setting; no source edits are needed.
 
 ```sh
@@ -64,7 +64,7 @@ uses that duration, with no added hold. All five fingers interpolate together
 using 20 ms delay steps; the final step is shortened if necessary. PWM remains
 50 Hz. Timing includes small software overhead and PWM update latency; physical
 servos may lag behind their requested targets. This replaces `step_size` in
-`hand.c`. Save and rebuild through VS Code, or use:
+`modules/hand.c`. Save and rebuild through VS Code, or use:
 
 ```sh
 make program DEMO=hand HAND_DURATION_MS=2000

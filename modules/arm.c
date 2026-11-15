@@ -3,7 +3,7 @@
 #include "arm.h"
 #include "cybsp.h"
 #include "cy_utils.h"
-#include "library/servo_bus.h"
+#include "../library/servo_bus.h"
 
 #ifndef ARM_UART_HW
 #define ARM_UART_HW XMC_UART1_CH0

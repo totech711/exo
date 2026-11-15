@@ -2,7 +2,7 @@
 #include <setjmp.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include "hand.h"
+#include "modules/hand.h"
 #include "xmc_ccu4.h"
 #include "xmc_common.h"
 

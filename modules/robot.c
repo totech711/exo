@@ -1,8 +1,7 @@
 /******************************************************************************
-* File Name:   main.c
+* File Name:   robot.c
 *
-* Description: This is the source code for the XMC MCU: Empty Application
-*              Template for ModusToolbox.
+* Description: Echo XBee bytes and mirror them on the user LED.
 *
 * Related Document: See README.md
 *
@@ -37,26 +36,19 @@
 *                                                                              
 *****************************************************************************/
 
+#if defined(APP_ROB_TEST)
+
+#include "robot.h"
 #include "cybsp.h"
-#include "cy_utils.h"
-#include "cycfg_peripherals.h"
 #include "xmc_uart.h"
 #include <stdint.h>
 
+#ifndef XBEE_UART_HW
+#error "Set XBEE_UART_HW to a UART channel configured in design.modus."
+#endif
 
-int main(void)
+void rob_run(void)
 {
-    cy_rslt_t result;
-
-    /* Initialize the device and board peripherals */
-    result = cybsp_init();
-    if (result != CY_RSLT_SUCCESS)
-    {
-        CY_ASSERT(0);
-    }
-
-    // 
-
     uint16_t data_in = 0;
     uint16_t data_out = 0;
 
@@ -98,5 +90,7 @@ int main(void)
 
     }
 }
+
+#endif
 
 /* [] END OF FILE */

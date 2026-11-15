@@ -3,7 +3,7 @@
 #include <stddef.h>
 #include <stdio.h>
 #include <string.h>
-#include "arm.h"
+#include "modules/arm.h"
 #include "library/servo_bus.h"
 
 XMC_USIC_CH_t test_uart;
