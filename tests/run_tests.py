@@ -18,6 +18,14 @@ with tempfile.TemporaryDirectory(prefix="exo-servo-test-") as directory:
         ], check=True)
         subprocess.run([str(executable)], check=True)
 
+    executable = Path(directory) / "test_kinematics"
+    subprocess.run(compiler + [
+        "-std=c99", "-Wall", "-Wextra", "-Werror", "-I", str(root),
+        str(root / "modules/kinematics.c"), str(root / "tests/test_kinematics.c"),
+        "-o", str(executable), "-lm",
+    ], check=True)
+    subprocess.run([str(executable)], check=True)
+
     executable = Path(directory) / "test_hand"
     for duration in [2000, 1013, 20]:
         subprocess.run(compiler + [

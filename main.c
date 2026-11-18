@@ -41,6 +41,7 @@
 #include "modules/hand.h"
 #include "modules/arm.h"
 #include "modules/robot.h"
+#include "modules/ik.h"
 
 int main(void)
 {
@@ -56,6 +57,8 @@ int main(void)
     arm_run();
 #elif defined(APP_ROB_TEST)
     rob_run();
+#elif defined(APP_IK_TEST)
+    ik_run();
 #else
     hand_run();
 #endif

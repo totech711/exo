@@ -125,7 +125,48 @@ No wider angle range is chosen automatically.
 Cartesian X/Y/Z describes the gripper's location in space. Reaching a Cartesian
 target requires coordinating multiple joint angles using the arm's link lengths,
 joint axes, offsets and limits (inverse kinematics). This first test addresses
-only `ARM_SERVO_ID`; it does not implement Cartesian control.
+only `ARM_SERVO_ID`; it does not implement Cartesian control. For that, use the
+inverse kinematics demo below.
+
+# Inverse kinematics demo
+
+`DEMO=ik` moves servos 6 (base), 5 (shoulder) and 4 (elbow) to an X/Y/Z target
+typed into a serial terminal. It uses the same arm UART as `DEMO=arm`. At startup
+it moves the wrist (servo 3) to `ARM_WRIST_UNITS_STRAIGHT` and holds it there;
+servos 6, 5 and 4 stay where they are until the first target.
+
+```sh
+make program DEMO=ik
+```
+
+Open the board's USB serial port at 115200 baud, 8N1 (for example
+`screen /dev/tty.usbmodem* 115200`). The terminal accepts:
+
+| Input | Meaning |
+| --- | --- |
+| `x y z` | Target in mm. Origin is the shoulder pivot, +x forward, +z up |
+| `p r theta phi` | Target in polar form: mm, azimuth deg, elevation deg |
+| `?` | Help, reach and joint angle ranges |
+
+Each target is converted to polar coordinates (`kin_cartesian_to_polar()`).
+The base follows the azimuth theta, and the shoulder and elbow are solved from r
+and the elevation phi using the two link lengths. Elbow-up is tried first, then
+elbow-down. Targets outside the reach or a servo's 0–1000 range are rejected
+without moving. Each move takes `ARM_IK_MOVE_MS` (1000 ms by default).
+
+`modules/arm_config.h` holds the link lengths, servo IDs and calibration. The
+lengths are placeholders: measure servo 5's axis to servo 4's axis
+(`ARM_UPPER_ARM_MM`) and servo 4's axis to the tool point with the wrist
+straight (`ARM_FOREARM_MM`). Then calibrate each joint:
+
+1. Find the servo positions where the base faces forward, the upper arm points
+   straight up, and the forearm is in line with the upper arm. Set
+   `ARM_BASE_UNITS_FORWARD`, `ARM_SHOULDER_UNITS_VERTICAL` and
+   `ARM_ELBOW_UNITS_STRAIGHT` to them.
+2. Enter a target such as `100 0 100`. If a joint moves the wrong way, flip its
+   `_DIR` between `1` and `-1`.
+3. Narrow `_UNITS_MIN` / `_UNITS_MAX` for any joint that would hit the frame or
+   the table before reaching 0 or 1000.
 
 Optional build settings: `ARM_SERVO_ID`, `ARM_DURATION_MS`, and `ARM_UART` (an
 XMCLib channel or generated hardware alias). Keep the same settings on build,
@@ -178,4 +219,7 @@ two movement cycles, including holds, faster travel, reversed endpoints and
 integer midpoint rounding. They do not exercise
 real hardware. Hand checks additionally cover transition duration, intermediate
 pulse widths, endpoints, gesture order and CCU4 shadow transfers, including a
-duration not divisible by 20 ms. Test sources are excluded from firmware discovery.
+duration not divisible by 20 ms. Kinematics checks cover the X/Y/Z to polar
+conversion, the straight-up reference pose, an inverse/forward round trip across
+the workspace, reach and servo-range rejections, the elbow-down fallback and the
+reported angle ranges. Test sources are excluded from firmware discovery.
