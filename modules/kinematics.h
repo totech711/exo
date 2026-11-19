@@ -20,6 +20,14 @@ typedef struct { uint16_t value[KIN_JOINTS]; } kin_units_t;
 /* Wrist pitch relative to the forearm (positive tips the hand upward). */
 typedef struct { float angle; uint16_t units; } kin_wrist_t;
 
+/* Forward/backward are relative to the base's current forward direction. */
+typedef enum { KIN_HAND_FORWARD, KIN_HAND_BACKWARD } kin_hand_orientation_t;
+typedef struct {
+    kin_wrist_t wrist;
+    uint16_t roll_units;
+    kin_hand_orientation_t orientation;
+} kin_hand_t;
+
 typedef struct {
     float r_min;
     float r_max;
@@ -34,7 +42,8 @@ typedef enum {
     KIN_BASE_LIMIT,
     KIN_SHOULDER_LIMIT,
     KIN_ELBOW_LIMIT,
-    KIN_WRIST_LIMIT
+    KIN_WRIST_LIMIT,
+    KIN_ROLL_LIMIT
 } kin_status_t;
 
 kin_polar_t kin_cartesian_to_polar(float x, float y, float z);
@@ -50,6 +59,13 @@ kin_status_t kin_solve(kin_polar_t target, kin_joints_t *joints, kin_units_t *un
    are unchanged on failure. Requires calibrated wrist pitch and neutral roll. */
 kin_status_t kin_solve_level(kin_polar_t target, kin_joints_t *joints,
                              kin_units_t *units, kin_wrist_t *wrist);
+
+/* Try every IK candidate with the preferred horizontal hand orientation
+   before trying the other orientation. Forward uses pitch/roll 0/0 degrees;
+   backward uses 180/180 to keep the palm down. All outputs are unchanged on
+   failure. The caller remembers orientation only after completing the move. */
+kin_status_t kin_solve_level_preferred(kin_polar_t target, kin_hand_orientation_t preferred,
+                                       kin_joints_t *joints, kin_units_t *units, kin_hand_t *hand);
 
 kin_status_t kin_joints_to_units(const kin_joints_t *joints, kin_units_t *units);
 void kin_forward(const kin_joints_t *joints, float *x, float *y, float *z);

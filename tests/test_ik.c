@@ -10,17 +10,19 @@
 
 XMC_USIC_CH_t test_uart;
 XMC_USIC_CH_t test_terminal_uart;
-static const char input[] = "150 0 30\np 150 0 30\np 195 0 140\n"
+static const char input[] = "150 0 30\np 150 0 30\np 300 0 140\n"
     "3 500\n3 550\n1 500\n2 500\n"
     "0 500\n7 500\n254 500\n3 -1\n3 1001\n3 500.5\n3.5 500\n"
     "3 946\n5 139\n5 841\n3 nan\np nan 0 0\ninvalid\n"
     "c\n?\n150 0 30\np\n?\n150 0 30\n"
     " C \n150 0 30\n P \n150 0 30\n3 500\n"
-    "1 1000\n1 0\n1 0\n1 1\n3 945\n5 140\n5 840\n";
+    "1 1000\n1 0\n1 0\n1 1\n3 945\n5 140\n5 840\n"
+    "p 185 0 140\np 185 0 90\nc\np\np 300 0 140\np 185 0 91\np 185 0 89\n"
+    "p 150 0 30\np 185 0 140\n2 0\np 185 0 90\n";
 static size_t input_offset, output_length, move_count, direct_count, start_count, completed_moves;
-static char output[12288];
-static uint16_t positions[30];
-static uint16_t durations[6];
+static char output[16384];
+static uint16_t positions[65];
+static uint16_t durations[13];
 static bool known[7], pending[7];
 static uint16_t previous[7], targets_pending[7];
 static uint16_t pending_duration, queue_duration;
@@ -89,9 +91,9 @@ bool servo_set_torque(XMC_USIC_CH_t *uart, uint8_t id, bool enabled)
 
 bool servo_move(XMC_USIC_CH_t *uart, uint8_t id, uint16_t position, uint16_t duration)
 {
-    static const uint8_t ids[] = {3U, 3U, 1U, 2U, 3U, 1U, 1U, 1U, 1U, 3U, 5U, 5U};
-    static const uint16_t targets[] = {500U, 550U, 500U, 500U, 500U, 1000U, 0U, 0U, 1U, 945U, 140U, 840U};
-    assert(uart == &test_uart && direct_count < 12U);
+    static const uint8_t ids[] = {3U, 3U, 1U, 2U, 3U, 1U, 1U, 1U, 1U, 3U, 5U, 5U, 2U};
+    static const uint16_t targets[] = {500U, 550U, 500U, 500U, 500U, 1000U, 0U, 0U, 1U, 945U, 140U, 840U, 0U};
+    assert(uart == &test_uart && direct_count < 13U);
     assert(id == ids[direct_count] && position == targets[direct_count]);
     assert(duration == required_duration(id, position) && duration >= 1U && duration <= 30000U);
     if (direct_count == 1U) { assert(duration == (12500U + ARM_SPEED_DEG_S - 1U) / ARM_SPEED_DEG_S); }
@@ -112,9 +114,10 @@ bool servo_move(XMC_USIC_CH_t *uart, uint8_t id, uint16_t position, uint16_t dur
 bool servo_move_wait(XMC_USIC_CH_t *uart, uint8_t id, uint16_t position, uint16_t duration)
 {
     static const uint8_t ids[] = {6U, 5U, 4U, 3U, 2U};
-    assert(uart == &test_uart && move_count < 30U);
+    static const uint16_t expected_roll[] = {0, 0, 0, 0, 0, 0, 767, 767, 767, 767, 0, 767, 0};
+    assert(uart == &test_uart && move_count < 65U);
     assert(id == ids[move_count % 5U] && position <= 1000U);
-    if (id == 2U) { assert(position == 0U); }
+    if (id == 2U) { assert(position == expected_roll[move_count / 5U]); }
     if (id == 3U) { assert(position <= 945U); }
     if (id == 5U) { assert(position >= 140U && position <= 840U); }
     if (move_count % 5U == 0U) { queue_duration = duration; }
@@ -147,9 +150,12 @@ bool servo_start_queued(XMC_USIC_CH_t *uart)
 int main(void)
 {
     if (setjmp(finished) == 0) { ik_run(); }
-    assert(move_count == 30U && start_count == 6U && direct_count == 12U && completed_moves == 18U);
+    assert(move_count == 65U && start_count == 13U && direct_count == 13U && completed_moves == 26U);
     assert(durations[0] == (300000U + ARM_SPEED_DEG_S - 1U) / ARM_SPEED_DEG_S);
-    assert(strstr(output, "cannot keep the hand level") != NULL);
+    assert(strstr(output, "out of reach (r too large)") != NULL);
+    assert(strstr(output, "hand orientation: backward (palm down)") != NULL);
+    assert(strstr(output, "hand orientation: forward (palm down); switching orientation") != NULL);
+    assert(strstr(output, "hand orientation: backward (palm down); switching orientation") != NULL);
     assert(strstr(output, "direct servo 3=550 (IK and leveling bypassed)") != NULL);
     assert(strstr(output, "Target: wrist servo 3 axis; origin XY at base axis, Z at shoulder pivot") != NULL);
     const char *polar_target = "target x 129.9 y 0.0 z 75.0 mm | r 150.0 theta 0.0 phi 30.0";
@@ -180,7 +186,7 @@ int main(void)
     assert(polar_help != NULL);
     polar_help = strstr(polar_help, "Input mode: polar");
     assert(strstr(polar_help + 1, "Input mode: polar") != NULL);
-    printf("PASS: IK startup %s at %u deg/s, runtime c/p switching, speed-limited synchronized leveling, direct commands, limits and invalid input\n",
+    printf("PASS: IK startup %s at %u deg/s, c/p switching, speed-limited leveling, orientation persistence/fallback/manual reset, direct commands and limits\n",
            ARM_IK_INPUT_POLAR ? "polar" : "cartesian", (unsigned)ARM_SPEED_DEG_S);
     return 0;
 }

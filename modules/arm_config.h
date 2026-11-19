@@ -46,8 +46,9 @@
 #define ARM_ROLL_ID              2U
 #define ARM_ROLL_UNITS_MIN       0U
 #define ARM_ROLL_UNITS_MAX       1000U
-/* Neutral measured roll, keeping the palm down when hand pitch is horizontal. */
-#define ARM_HAND_ROLL_DEG        0.0f
+/* Palm-down roll for the two horizontal hand-pitch orientations. */
+#define ARM_HAND_FORWARD_ROLL_DEG  0.0f
+#define ARM_HAND_BACKWARD_ROLL_DEG 180.0f
 
 #define ARM_BASE_UNITS_FORWARD 500.0f
 #define ARM_BASE_UNITS_MIN     0U

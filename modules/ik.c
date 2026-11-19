@@ -29,6 +29,8 @@
    Index by bus ID so manual and coordinated moves share the same history. */
 static bool position_known[7];
 static uint16_t last_position[7];
+static bool hand_orientation_known;
+static kin_hand_orientation_t hand_orientation;
 
 static const uint8_t servo_ids[KIN_JOINTS] = {
     [KIN_BASE] = ARM_BASE_ID,
@@ -156,6 +158,7 @@ static void move_servo(float id, float position)
     XMC_Delay(10U);
     if (!servo_move(ARM_UART_HW, servo_id, (uint16_t)position, duration)) {
         position_known[servo_id] = false;
+        if (servo_id >= ARM_ROLL_ID && servo_id <= ARM_SHOULDER_ID) { hand_orientation_known = false; }
         print("servo %u move failed\n", servo_id);
         return;
     }
@@ -163,6 +166,8 @@ static void move_servo(float id, float position)
     print("move time %u ms at up to %u deg/s\n", duration, (unsigned)ARM_SPEED_DEG_S);
     XMC_Delay(duration);
     remember_position(servo_id, (uint16_t)position);
+    /* These manual moves can leave the hand between horizontal orientations. */
+    if (servo_id >= ARM_ROLL_ID && servo_id <= ARM_SHOULDER_ID) { hand_orientation_known = false; }
 }
 
 static void print_mode(bool polar_mode)
@@ -178,7 +183,8 @@ static void print_help(bool polar_mode)
     print("\nArm inverse kinematics (servos %u base, %u shoulder, %u elbow)\n",
           ARM_BASE_ID, ARM_SHOULDER_ID, ARM_ELBOW_ID);
     print("Target: wrist servo %u axis; origin XY at base axis, Z at shoulder pivot\n", ARM_WRIST_ID);
-    print("Hand leveling: calibrated wrist pitch; servo 2 commanded to measured 0-degree roll\n");
+    print("Hand leveling: keeps current forward/backward orientation while reachable, palm down\n");
+    print("Orientation changes use coordinated motion; the hand can tilt while switching\n");
     print("Printed angles are commanded model angles; actual servo positions are not measured\n");
     print("Joint speed limit: %u deg/s; first move per servo budgets full travel\n", (unsigned)ARM_SPEED_DEG_S);
     print_mode(polar_mode);
@@ -223,8 +229,9 @@ static void move_to(kin_polar_t target)
 
     kin_joints_t joints;
     kin_units_t units;
-    kin_wrist_t wrist;
-    kin_status_t status = kin_solve_level(target, &joints, &units, &wrist);
+    kin_hand_t hand;
+    kin_hand_orientation_t preferred = hand_orientation_known ? hand_orientation : KIN_HAND_FORWARD;
+    kin_status_t status = kin_solve_level_preferred(target, preferred, &joints, &units, &hand);
     if (status != KIN_OK) {
         print("rejected: %s\n", kin_status_text(status));
         if (status == KIN_TOO_FAR || status == KIN_TOO_CLOSE) {
@@ -245,16 +252,14 @@ static void move_to(kin_polar_t target)
     print(" elbow ");
     print_tenths(to_deg(joints.angle[KIN_ELBOW]));
     print(" wrist ");
-    print_tenths(to_deg(wrist.angle));
+    print_tenths(to_deg(hand.wrist.angle));
     print(" deg\n");
 
-    uint16_t roll_units;
-    if (!arm_servo_position(ARM_ROLL_ID, ARM_HAND_ROLL_DEG, &roll_units)) {
-        print("rejected: hand roll outside calibrated range\n");
-        return;
-    }
+    print("hand orientation: %s (palm down)%s\n",
+          hand.orientation == KIN_HAND_BACKWARD ? "backward" : "forward",
+          hand_orientation_known && hand.orientation != hand_orientation ? "; switching orientation" : "");
     const uint8_t ids[] = {ARM_BASE_ID, ARM_SHOULDER_ID, ARM_ELBOW_ID, ARM_WRIST_ID, ARM_ROLL_ID};
-    const uint16_t targets[] = {units.value[KIN_BASE], units.value[KIN_SHOULDER], units.value[KIN_ELBOW], wrist.units, roll_units};
+    const uint16_t targets[] = {units.value[KIN_BASE], units.value[KIN_SHOULDER], units.value[KIN_ELBOW], hand.wrist.units, hand.roll_units};
     uint16_t duration = 1U;
     for (unsigned joint = 0; joint < 5U; ++joint) {
         uint16_t needed = move_duration(ids[joint], targets[joint]);
@@ -273,22 +278,26 @@ static void move_to(kin_polar_t target)
     }
     if (!servo_start_queued(ARM_UART_HW)) {
         for (unsigned joint = 0; joint < 5U; ++joint) { position_known[ids[joint]] = false; }
+        hand_orientation_known = false;
         print("group start failed\n");
         return;
     }
     print("servo %u=%u %u=%u %u=%u %u=%u %u=%u\n",
           servo_ids[KIN_BASE], units.value[KIN_BASE],
           servo_ids[KIN_SHOULDER], units.value[KIN_SHOULDER],
-          servo_ids[KIN_ELBOW], units.value[KIN_ELBOW], ARM_WRIST_ID, wrist.units, ARM_ROLL_ID, roll_units);
+          servo_ids[KIN_ELBOW], units.value[KIN_ELBOW], ARM_WRIST_ID, hand.wrist.units, ARM_ROLL_ID, hand.roll_units);
     /* Let this group finish before accepting another target so the servos
        share a completed starting pose for the next interpolation. */
     XMC_Delay(duration);
     for (unsigned joint = 0; joint < 5U; ++joint) { remember_position(ids[joint], targets[joint]); }
+    hand_orientation = hand.orientation;
+    hand_orientation_known = true;
 }
 
 void ik_run(void)
 {
     bool polar_mode = ARM_IK_INPUT_POLAR != 0;
+    hand_orientation_known = false;
     for (unsigned id = 1U; id <= 6U; ++id) { position_known[id] = false; }
     for (int joint = 0; joint < KIN_JOINTS; ++joint) {
         if (!servo_set_torque(ARM_UART_HW, servo_ids[joint], true)) {

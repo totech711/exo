@@ -194,6 +194,60 @@ static void test_wrist_leveling(void)
     assert(wrist.angle == saved_wrist.angle && wrist.units == saved_wrist.units);
 }
 
+static void test_hand_orientation_selection(void)
+{
+    kin_joints_t joints;
+    kin_units_t units;
+    kin_hand_t hand;
+    kin_polar_t target = {185.0f, 0.0f, 140.0f * PI / 180.0f};
+    assert(kin_solve_level_preferred(target, KIN_HAND_FORWARD, &joints, &units, &hand) == KIN_OK);
+    assert(hand.orientation == KIN_HAND_BACKWARD && hand.roll_units == 767U);
+    assert(deg(hand.wrist.angle) > 58.0f && deg(hand.wrist.angle) < 60.0f);
+    assert(near(deg(joints.angle[KIN_SHOULDER] + joints.angle[KIN_ELBOW] + hand.wrist.angle), 180.0f, 0.001f));
+    float x, y, z, fx, fy, fz, wrist_deg, roll_deg;
+    kin_polar_to_cartesian(target, &x, &y, &z);
+    kin_forward(&joints, &fx, &fy, &fz);
+    assert(near(x, fx, 0.01f) && near(y, fy, 0.01f) && near(z, fz, 0.01f));
+    assert(arm_servo_angle(3, hand.wrist.units, &wrist_deg));
+    assert(arm_servo_angle(2, hand.roll_units, &roll_deg));
+    float pitch = joints.angle[KIN_SHOULDER] + joints.angle[KIN_ELBOW] + wrist_deg * PI / 180.0f;
+    assert(near(-cosf(pitch) * cosf(roll_deg * PI / 180.0f), -1.0f, 0.001f)); /* Palm down. */
+
+    kin_units_t saved_units = units;
+    assert(kin_solve_level_preferred(kin_cartesian_to_polar(x, y, z), KIN_HAND_BACKWARD,
+                                    &joints, &units, &hand) == KIN_OK);
+    for (int i = 0; i < KIN_JOINTS; ++i) { assert(units.value[i] == saved_units.value[i]); }
+    assert(hand.orientation == KIN_HAND_BACKWARD);
+
+    /* Both orientations are possible around vertical: preference prevents a
+       forced flip when phi crosses 90 degrees in either direction. */
+    for (int preferred = KIN_HAND_FORWARD; preferred <= KIN_HAND_BACKWARD; ++preferred) {
+        for (int elevation = 89; elevation <= 91; ++elevation) {
+            target.phi = elevation * PI / 180.0f;
+            assert(kin_solve_level_preferred(target, (kin_hand_orientation_t)preferred,
+                                            &joints, &units, &hand) == KIN_OK);
+            assert(hand.orientation == (kin_hand_orientation_t)preferred);
+            assert(hand.roll_units == (preferred == KIN_HAND_FORWARD ? 0U : 767U));
+        }
+    }
+
+    target = (kin_polar_t){150.0f, 0.0f, 30.0f * PI / 180.0f};
+    assert(kin_solve_level_preferred(target, KIN_HAND_BACKWARD, &joints, &units, &hand) == KIN_OK);
+    assert(hand.orientation == KIN_HAND_FORWARD && hand.roll_units == 0U);
+    assert(near(joints.angle[KIN_SHOULDER] + joints.angle[KIN_ELBOW] + hand.wrist.angle, 0.0f, 1e-5f));
+
+    kin_joints_t saved_joints = joints;
+    saved_units = units;
+    kin_hand_t saved_hand = hand;
+    target.r = 300.0f;
+    assert(kin_solve_level_preferred(target, KIN_HAND_BACKWARD, &joints, &units, &hand) == KIN_TOO_FAR);
+    for (int i = 0; i < KIN_JOINTS; ++i) {
+        assert(joints.angle[i] == saved_joints.angle[i] && units.value[i] == saved_units.value[i]);
+    }
+    assert(hand.orientation == saved_hand.orientation && hand.roll_units == saved_hand.roll_units);
+    assert(hand.wrist.angle == saved_hand.wrist.angle && hand.wrist.units == saved_hand.wrist.units);
+}
+
 int main(void)
 {
     test_cartesian_to_polar();
@@ -204,6 +258,7 @@ int main(void)
     test_backward_reach();
     test_limits();
     test_wrist_leveling();
-    printf("PASS: polar conversion, reference pose, IK/FK round trip, rejections, elbow-down fallback, backward reach, limits, wrist leveling\n");
+    test_hand_orientation_selection();
+    printf("PASS: polar conversion, reference pose, IK/FK round trip, rejections, elbow-down fallback, backward reach, limits, wrist leveling, hand orientation selection\n");
     return 0;
 }

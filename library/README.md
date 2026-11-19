@@ -141,8 +141,9 @@ inverse kinematics demo below.
 
 `DEMO=ik` moves servos 6 (base), 5 (shoulder) and 4 (elbow) to a Cartesian or polar target
 typed into a serial terminal, while servo 3 compensates for forearm pitch to
-keep the hand level, and servo 2 is set to measured roll 0° for a downward-facing
-palm. It uses the same arm UART as `DEMO=arm`. Startup enables
+keep the hand level in either a forward- or backward-facing orientation. Servo
+2 uses roll 0° or 180°, respectively, to keep the palm down at the destination.
+It uses the same arm UART as `DEMO=arm`. Startup enables
 torque on servos 2–6 without sending a position target. The initial
 pose is not measured; leveling can only be established at the first valid target.
 
@@ -192,11 +193,25 @@ elbow-down. If neither fits the joint limits, both are tried with the base turne
 180 degrees and the arm reaching backward to the same target. Targets outside
 the reach or all candidate servo ranges are rejected
 without moving. Wrist travel is also checked for each IK candidate. A target
-that can position the wrist but cannot keep the hand level is rejected.
+that cannot keep the hand level in either orientation is rejected.
 
-For horizontal hand pitch, `wrist_angle = -(shoulder_angle + elbow_angle)`.
+Forward hand pitch uses `wrist_angle = -(shoulder_angle + elbow_angle)` with
+roll 0° (raw input 0). Backward hand pitch uses
+`wrist_angle = 180° - (shoulder_angle + elbow_angle)` with roll 180° (raw input
+767 using the measured calibration). Forward/backward are relative to the
+base's forward direction, not fixed world +X/−X.
 Elbow and wrist angles are relative to their preceding links, with positive
-meaning tips up. Servo 2 is commanded to `ARM_HAND_ROLL_DEG` (0°, raw input 0).
+meaning tips up. Both wrist and roll limits are checked before moving.
+
+The solver tries every base/elbow candidate with the last completed IK hand
+orientation before trying the opposite orientation. It does not force a flip
+at phi=90°. Startup prefers forward; mode changes and rejected targets preserve
+the preference. A direct move of servo 2, 3, 4 or 5 invalidates the last leveled
+pose, so the next IK command starts with a forward preference again. The
+terminal prints the chosen orientation and reports when it switches.
+For example, `p 185 0 140` can use a wrist angle of approximately +59° and
+roll 180°, where forward hand pitch would require an out-of-range wrist angle.
+
 Set `ARM_SPEED_DEG_S` in `Makefile` to choose the maximum commanded joint
 speed for IK and two-number direct-servo commands. It accepts whole numbers
 from 10 to 240 degrees/second; the user's current setting is 60. Lower values
@@ -231,6 +246,9 @@ The separate `DEMO=arm` test still uses its `ARM_DURATION_MS` setting.
 The terminal waits the calculated duration before processing another command.
 Endpoint pitch/roll is calibrated. Different piecewise calibration slopes can
 still introduce small pitch deviations during raw-unit interpolation.
+Switching between forward and backward also tilts/rotates the hand during the
+transition; only its destination is constrained to be horizontal and palm-down.
+The switch uses the same calibrated speed limit and synchronized start.
 The initial move, a move after manual calibration, and real servo tracking errors
 can still produce tilt. Wrist XYZ follows a curved path during joint interpolation;
 constant-height endpoints do not enforce constant height throughout travel.

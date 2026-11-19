@@ -251,11 +251,15 @@ Save the Makefile and use **Exo: Launch (JLink)** to rebuild and flash, or run
 - Servo 1's gripper will eventually be replaced with the robotic hand. The
   wrist-axis target remains the same; offsets to the palm or fingertips are
   outside this position model. Servo 3 now compensates forearm pitch using
-  `wrist = -(shoulder + elbow)` in the team's positive-upward convention to
-  target horizontal hand pitch. Its rotation does not change the modeled
-  wrist-axis position. Servo 2 is commanded to measured roll 0° (input 0),
-  giving a downward-facing palm with horizontal hand pitch. All five servos
-  2–6 are queued and started together. This does not implement table collision checking.
+  `wrist = -(shoulder + elbow)` for forward hand pitch, or
+  `wrist = 180° - (shoulder + elbow)` for backward hand pitch. Its rotation
+  does not change the modeled wrist-axis position. Servo 2 uses roll 0°
+  (input 0) or 180° (input 767), respectively, keeping the palm down at the
+  destination. The last completed IK orientation is preferred while reachable;
+  crossing phi=90° does not force a flip. Direct commands to servos 2–5 reset
+  the preference to forward. All five servos 2–6 use a synchronized start and
+  the configured speed limit, including orientation changes. The hand can tilt
+  while switching; this does not implement table collision checking.
 - The team observed different settled wrist heights for different Y targets at
   Z=0. The confirmed 100/95 mm model predicts the same height; shoulder/elbow
   calibration has now been updated from the team's measured data; physical

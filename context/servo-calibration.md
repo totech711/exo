@@ -47,14 +47,24 @@ x                = horizontal*cos(q6)
 y                = horizontal*sin(q6)
 z                = 100*sin(q5) + 95*sin(q5 + q4)
 hand_pitch       = q5 + q4 + q3
-level wrist q3   = -(q5 + q4)
+forward wrist q3 = -(q5 + q4)       # hand pitch = 0, roll = 0
+backward wrist q3 = pi - (q5 + q4) # hand pitch = pi, roll = pi
 ```
 
 Position IK can use a base direction 180° away from the target azimuth to
-reach backward. Level-hand IK additionally commands servo 2 to measured roll
-0° (input 0). With the stated palm reference and horizontal hand pitch, this
-places the palm downward. Manual two-number commands still bypass automatic
-pitch/roll control. Leveling does not implement table collision detection.
+reach backward. Independently, level-hand IK can choose forward hand pitch 0°
+with roll 0° (input 0), or backward hand pitch 180° with roll 180° (input 767).
+Both place the palm downward at the destination. These orientations are
+relative to the base's forward direction. Every base/elbow candidate is tried
+with the last completed IK hand orientation before switching to the opposite;
+phi crossing 90° does not by itself cause a flip. Startup prefers forward, and
+manual movement of servos 2–5 resets that preference. Input-mode changes and
+rejected targets do not reset it. The requested `p 185 0 140` target is reachable
+with backward hand pitch, approximately +59° wrist pitch, and 180° roll.
+Manual two-number commands still bypass automatic pitch/roll control. During
+an orientation switch the hand can tilt despite both endpoints being level;
+the configured speed limit still applies. Leveling does not implement table
+collision detection.
 
 ## Raw measurements
 

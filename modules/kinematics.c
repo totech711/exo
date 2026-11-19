@@ -52,7 +52,7 @@ kin_status_t kin_joints_to_units(const kin_joints_t *joints, kin_units_t *units)
 }
 
 static kin_status_t solve(kin_polar_t target, kin_joints_t *joints,
-                           kin_units_t *units, kin_wrist_t *wrist)
+                           kin_units_t *units, kin_wrist_t *wrist, float hand_pitch)
 {
     const float upper = ARM_UPPER_ARM_MM;
     const float fore = ARM_FOREARM_MM;
@@ -81,7 +81,7 @@ static kin_status_t solve(kin_polar_t target, kin_joints_t *joints,
             kin_status_t status = kin_joints_to_units(&candidate, &candidate_units);
             kin_wrist_t candidate_wrist = {0};
             if (status == KIN_OK && wrist != NULL) {
-                candidate_wrist.angle = -(candidate.angle[KIN_SHOULDER] + candidate.angle[KIN_ELBOW]);
+                candidate_wrist.angle = hand_pitch - (candidate.angle[KIN_SHOULDER] + candidate.angle[KIN_ELBOW]);
                 if (!arm_servo_position(ARM_WRIST_ID, to_deg(candidate_wrist.angle), &candidate_wrist.units)) {
                     status = KIN_WRIST_LIMIT;
                 }
@@ -100,13 +100,40 @@ static kin_status_t solve(kin_polar_t target, kin_joints_t *joints,
 
 kin_status_t kin_solve(kin_polar_t target, kin_joints_t *joints, kin_units_t *units)
 {
-    return solve(target, joints, units, NULL);
+    return solve(target, joints, units, NULL, 0.0f);
 }
 
 kin_status_t kin_solve_level(kin_polar_t target, kin_joints_t *joints,
                              kin_units_t *units, kin_wrist_t *wrist)
 {
-    return solve(target, joints, units, wrist);
+    return solve(target, joints, units, wrist, 0.0f);
+}
+
+kin_status_t kin_solve_level_preferred(kin_polar_t target, kin_hand_orientation_t preferred,
+                                       kin_joints_t *joints, kin_units_t *units, kin_hand_t *hand)
+{
+    kin_status_t first_status = KIN_OK;
+    for (unsigned attempt = 0; attempt < 2U; ++attempt) {
+        kin_hand_orientation_t orientation = attempt == 0U ? preferred :
+            (preferred == KIN_HAND_FORWARD ? KIN_HAND_BACKWARD : KIN_HAND_FORWARD);
+        float pitch = orientation == KIN_HAND_BACKWARD ? KIN_PI : 0.0f;
+        float roll = orientation == KIN_HAND_BACKWARD ? ARM_HAND_BACKWARD_ROLL_DEG : ARM_HAND_FORWARD_ROLL_DEG;
+        kin_joints_t candidate;
+        kin_units_t candidate_units;
+        kin_hand_t candidate_hand = {.orientation = orientation};
+        kin_status_t status = solve(target, &candidate, &candidate_units, &candidate_hand.wrist, pitch);
+        if (status == KIN_OK && !arm_servo_position(ARM_ROLL_ID, roll, &candidate_hand.roll_units)) {
+            status = KIN_ROLL_LIMIT;
+        }
+        if (status == KIN_OK) {
+            *joints = candidate;
+            *units = candidate_units;
+            *hand = candidate_hand;
+            return KIN_OK;
+        }
+        if (attempt == 0U) { first_status = status; }
+    }
+    return first_status;
 }
 
 void kin_forward(const kin_joints_t *joints, float *x, float *y, float *z)
@@ -152,6 +179,7 @@ const char *kin_status_text(kin_status_t status)
     case KIN_SHOULDER_LIMIT: return "shoulder servo (5) out of range";
     case KIN_ELBOW_LIMIT: return "elbow servo (4) out of range";
     case KIN_WRIST_LIMIT: return "wrist servo (3) cannot keep the hand level within its range";
+    case KIN_ROLL_LIMIT: return "hand roll servo (2) out of range";
     }
     return "unknown";
 }
