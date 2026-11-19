@@ -194,7 +194,7 @@ Increasing the pulse width closes the thumb. Decreasing the pulse width closes t
 
 ### Hand Movement Duration
 
-Set the time for each gesture transition in `Makefile`:
+Set the time for each gesture transition in `robot/Makefile`:
 
 ```make
 DEMO ?= hand
@@ -206,7 +206,7 @@ then scissors. The initial transition starts from the open/paper pose. Smaller
 durations request faster movement; larger durations request slower movement.
 The accepted range is 20–60000 ms. There is no added hold between gestures.
 
-`modules/hand.c` interpolates every finger's pulse width from the previous gesture to
+`robot/modules/hand.c` interpolates every finger's pulse width from the previous gesture to
 the next using the same elapsed-time fraction. It calls `XMC_Delay()` in 20 ms
 steps, with a shorter final delay when needed, then updates the five compare
 values and requests shadow transfers. This replaces the CPU-loop-dependent
@@ -218,8 +218,8 @@ trajectory; real timing includes loop/interrupt overhead and PWM shadow-transfer
 latency of up to a PWM period. The servos' physical response also depends on load
 and their maximum speed. No new peripheral initialization is required.
 
-Save the Makefile and use **Exo: Launch (JLink)** to rebuild and flash, or run
-`make program DEMO=hand HAND_DURATION_MS=2000` from the configured tools shell.
+Save `robot/Makefile` and use **Exo: Launch robot (JLink)** to rebuild and flash, or run
+`make program DEMO=hand HAND_DURATION_MS=2000` from `robot/` in the configured tools shell.
 
 ### Robotic Arm Wiring and Control
 
@@ -233,15 +233,15 @@ Save the Makefile and use **Exo: Launch (JLink)** to rebuild and flash, or run
 - For the referenced Hiwonder/LewanSoul direct servo bus, configure **115200 baud, 8 data bits, no parity, 1 stop bit, no hardware flow control (8N1)**. This recommendation assumes compatible servo models; exact hardware compatibility remains unconfirmed. See the [Hiwonder bus servo protocol](https://wiki.hiwonder.com/projects/ROS-Robot-Control-Board/en/latest/docs/3_RosRobot_Controller_Program_Analysis.html#hiwonder-bus-servo-communication-protocol).
 - That protocol uses a **shared half-duplex signal wire**, carrying commands and servo replies. Readback requires a compatible interface that releases the line for replies.
 - The previously inspected local generated configuration assigned **P1.4 to debug UART RX** and **P1.5 to debug UART TX**. Synchronize the team's **P2.14 UART TX** configuration in `design.modus` before building the arm test; do not add manual peripheral configuration to the application.
-- The first C arm test is implemented in `modules/arm.c`, with packet construction and UART transmission in `library/servo_bus.c`. The hand test is in `modules/hand.c`. Select either with `DEMO=arm` or `DEMO=hand` (default); `main.c` only initializes the board and calls the selected test. See [build and wiring instructions](../library/README.md).
+- The first C arm test is implemented in `robot/modules/arm.c`, with packet construction and UART transmission in `robot/library/servo_bus.c`. The hand test is in `robot/modules/hand.c`. Select either with `DEMO=arm` or `DEMO=hand` (default); `robot/main.c` only initializes the board and calls the selected test. See [build and wiring instructions](../robot/library/README.md).
 - The arm test defaults to ID6 and a 2000 ms move duration. It requires explicit `ARM_POSITION_A` and `ARM_POSITION_B` build values because no test positions are verified yet. Position values are raw 0–1000 protocol units, not milliseconds or degrees; 500 and 510 differ by about 2.4 degrees on compatible servos. The initial path from the current position to the first target must also be verified.
-- Upstream Python files are preserved under `library/reference/` with the MIT license and pinned source revision. They are excluded from the firmware build.
+- Upstream Python files are preserved under `robot/library/reference/` with the MIT license and pinned source revision. They are excluded from the firmware build.
 - The team reports that the arm moved after configuring the UART correctly on Windows. The earlier lack of movement was resolved by that configuration change.
 - The arm test now enables torque for the selected ID, moves to A once, then repeats midpoint → B → midpoint → A → B → A. The last two moves use half the configured duration; holds are 1 second, with a 2-second hold at the end of each cycle. A and B are angular targets for one servo, not Cartesian X/Y coordinates. Coordinated X/Y/Z control will require the arm geometry and joint calibration.
 
 ### Robotic Arm Move Packet
 
-`servo_bus_build_move()` in `library/servo_bus.c` constructs a 10-byte packet
+`servo_bus_build_move()` in `robot/library/servo_bus.c` constructs a 10-byte packet
 using the [Hiwonder bus servo protocol](https://wiki.hiwonder.com/projects/ROS-Robot-Control-Board/en/latest/docs/3_RosRobot_Controller_Program_Analysis.html#hiwonder-bus-servo-communication-protocol).
 For servo **ID6**, position **500**, and duration **2000 ms**, the packet is:
 

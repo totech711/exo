@@ -52,6 +52,14 @@ def generate(root, paths):
     return destination, workspace
 
 
+def library_tasks(workspace):
+    """One "Exo: Get libraries <project>" task per board project (robot, glove)."""
+    tasks = [t for t in workspace["tasks"]["tasks"] if t["label"].startswith("Exo: Get libraries ")]
+    if not tasks:
+        raise ValueError('Workspace template has no "Exo: Get libraries" tasks')
+    return tasks
+
+
 def main():
     parser = argparse.ArgumentParser(description="Detect Mac tools and create the local Exo VS Code workspace.")
     parser.add_argument("--tools", help="ModusToolbox tools_X.Y directory")
@@ -92,10 +100,13 @@ def main():
         print(f"{name.strip('@')}: {paths[name]}")
     destination, workspace = generate(ROOT, paths)
     if not args.skip_libraries:
-        task = workspace["tasks"]["tasks"][1]
-        subprocess.run([task["command"], *task["args"]], cwd=ROOT,
-                       env={**os.environ, **task["options"]["env"]}, check=True)
-    print(f"Ready: {destination}\nSelect Exo: Launch (JLink), then F5. F5 again continues past main.")
+        for task in library_tasks(workspace):
+            cwd = task["options"]["cwd"].replace("${workspaceFolder:exo}", str(ROOT))
+            print(f"Running {task['label']} in {cwd}")
+            subprocess.run([task["command"], *task["args"]], cwd=cwd,
+                           env={**os.environ, **task["options"]["env"]}, check=True)
+    print(f"Ready: {destination}\nSelect Exo: Launch robot (JLink) or Exo: Launch glove (JLink), then F5. "
+          "F5 again continues past main.")
     if not args.no_open:
         code = shutil.which("code")
         subprocess.run([code, str(destination)] if code else

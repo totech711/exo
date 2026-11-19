@@ -47,15 +47,28 @@ class WorkspaceSetupTests(unittest.TestCase):
             }
             destination, workspace = setup.generate(root, paths)
             self.assertFalse((root / '.vscode').exists())
-            launch = workspace['launch']['configurations'][0]
-            self.assertEqual(launch['gdbPath'], paths['@GDB@'])
-            self.assertEqual(launch['serverpath'], paths['@JLINK@'])
-            self.assertEqual(launch['armToolchainPath'], paths['@COMPILER@'])
-            build = workspace['tasks']['tasks'][0]
-            self.assertEqual(launch['preLaunchTask'], build['label'])
-            self.assertEqual(build['options']['env']['EXO_TOOLS'], paths['@TOOLS@'])
-            self.assertEqual(build['options']['env']['EXO_GCCROOT'], paths['@GCCROOT@'])
-            self.assertIn('"CY_TOOLS_PATHS=$EXO_TOOLS"', build['args'][2])
+            tasks = {task['label']: task for task in workspace['tasks']['tasks']}
+            launches = workspace['launch']['configurations']
+            self.assertEqual(len(launches), 2)
+            for project in ('robot', 'glove'):
+                with self.subTest(project=project):
+                    launch = next(l for l in launches if l['name'] == f'Exo: Launch {project} (JLink)')
+                    self.assertEqual(launch['gdbPath'], paths['@GDB@'])
+                    self.assertEqual(launch['serverpath'], paths['@JLINK@'])
+                    self.assertEqual(launch['armToolchainPath'], paths['@COMPILER@'])
+                    self.assertTrue(launch['executable'].endswith(f'/{project}/build/last_config/{project}.elf'))
+                    self.assertIn(f'build/last_config/{project}.hex', launch['preLaunchCommands'][0])
+                    build = tasks[launch['preLaunchTask']]
+                    self.assertEqual(build['label'], f'Exo: Build {project}')
+                    self.assertEqual(build['options']['cwd'], '${workspaceFolder:exo}/' + project)
+                    self.assertEqual(build['options']['env']['EXO_TOOLS'], paths['@TOOLS@'])
+                    self.assertEqual(build['options']['env']['EXO_GCCROOT'], paths['@GCCROOT@'])
+                    self.assertIn('"CY_TOOLS_PATHS=$EXO_TOOLS"', build['args'][2])
+                    # The APPNAME in each Makefile must match the launch's .elf name.
+                    makefile = (ROOT / project / 'Makefile').read_text()
+                    self.assertIn(f'\nAPPNAME={project}\n', makefile)
+            self.assertEqual([t['options']['cwd'] for t in setup.library_tasks(workspace)],
+                             ['${workspaceFolder:exo}/robot', '${workspaceFolder:exo}/glove'])
             original = destination.read_bytes()
             setup.generate(root, paths)
             self.assertEqual(destination.read_bytes(), original)

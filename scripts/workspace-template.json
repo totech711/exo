@@ -16,24 +16,47 @@
         "version": "2.0.0",
         "tasks": [
             {
-                "label": "Exo: Build",
+                "label": "Exo: Build robot",
                 "type": "process",
                 "command": "@BASH@",
                 "args": ["--norc", "-c", "export PATH=/bin:/usr/bin:\"$PATH\"; exec \"$EXO_MAKE\" build TOOLCHAIN=GCC_ARM CONFIG=Debug \"CY_TOOLS_PATHS=$EXO_TOOLS\" \"CY_COMPILER_PATH=$EXO_GCCROOT\""],
                 "options": {
-                    "cwd": "${workspaceFolder:exo}",
+                    "cwd": "${workspaceFolder:exo}/robot",
                     "env": {"EXO_MAKE": "@MAKE@", "EXO_TOOLS": "@TOOLS@", "EXO_GCCROOT": "@GCCROOT@"}
                 },
-                "problemMatcher": "$gcc",
+                "problemMatcher": {"base": "$gcc", "fileLocation": ["relative", "${workspaceFolder:exo}/robot"]},
                 "group": {"kind": "build", "isDefault": true}
             },
             {
-                "label": "Exo: Get libraries",
+                "label": "Exo: Get libraries robot",
                 "type": "process",
                 "command": "@BASH@",
                 "args": ["--norc", "-c", "export PATH=/bin:/usr/bin:\"$PATH\"; exec \"$EXO_MAKE\" getlibs \"CY_TOOLS_PATHS=$EXO_TOOLS\" \"CY_COMPILER_PATH=$EXO_GCCROOT\""],
                 "options": {
-                    "cwd": "${workspaceFolder:exo}",
+                    "cwd": "${workspaceFolder:exo}/robot",
+                    "env": {"EXO_MAKE": "@MAKE@", "EXO_TOOLS": "@TOOLS@", "EXO_GCCROOT": "@GCCROOT@"}
+                },
+                "problemMatcher": []
+            },
+            {
+                "label": "Exo: Build glove",
+                "type": "process",
+                "command": "@BASH@",
+                "args": ["--norc", "-c", "export PATH=/bin:/usr/bin:\"$PATH\"; exec \"$EXO_MAKE\" build TOOLCHAIN=GCC_ARM CONFIG=Debug \"CY_TOOLS_PATHS=$EXO_TOOLS\" \"CY_COMPILER_PATH=$EXO_GCCROOT\""],
+                "options": {
+                    "cwd": "${workspaceFolder:exo}/glove",
+                    "env": {"EXO_MAKE": "@MAKE@", "EXO_TOOLS": "@TOOLS@", "EXO_GCCROOT": "@GCCROOT@"}
+                },
+                "problemMatcher": {"base": "$gcc", "fileLocation": ["relative", "${workspaceFolder:exo}/glove"]},
+                "group": "build"
+            },
+            {
+                "label": "Exo: Get libraries glove",
+                "type": "process",
+                "command": "@BASH@",
+                "args": ["--norc", "-c", "export PATH=/bin:/usr/bin:\"$PATH\"; exec \"$EXO_MAKE\" getlibs \"CY_TOOLS_PATHS=$EXO_TOOLS\" \"CY_COMPILER_PATH=$EXO_GCCROOT\""],
+                "options": {
+                    "cwd": "${workspaceFolder:exo}/glove",
                     "env": {"EXO_MAKE": "@MAKE@", "EXO_TOOLS": "@TOOLS@", "EXO_GCCROOT": "@GCCROOT@"}
                 },
                 "problemMatcher": []
@@ -44,22 +67,41 @@
         "version": "0.2.0",
         "configurations": [
             {
-                "name": "Exo: Launch (JLink)",
+                "name": "Exo: Launch robot (JLink)",
                 "type": "cortex-debug",
                 "request": "launch",
-                "cwd": "${workspaceFolder:exo}",
-                "executable": "${workspaceFolder:exo}/build/last_config/mtb-example-xmc-empty-app.elf",
+                "cwd": "${workspaceFolder:exo}/robot",
+                "executable": "${workspaceFolder:exo}/robot/build/last_config/robot.elf",
                 "servertype": "jlink",
                 "serverpath": "@JLINK@",
                 "gdbPath": "@GDB@",
                 "armToolchainPath": "@COMPILER@",
                 "device": "XMC4700-F144x2048",
                 "interface": "swd",
-                "preLaunchCommands": ["exec-file build/last_config/mtb-example-xmc-empty-app.hex"],
+                "preLaunchCommands": ["exec-file build/last_config/robot.hex"],
                 "overrideRestartCommands": ["starti"],
                 "svdFile": "${workspaceFolder:exo}/../mtb_shared/mtb-xmclib-cat3/release-v4.7.0/CMSIS/Infineon/SVD/XMC4700.svd",
                 "runToEntryPoint": "main",
-                "preLaunchTask": "Exo: Build",
+                "preLaunchTask": "Exo: Build robot",
+                "showDevDebugOutput": "none"
+            },
+            {
+                "name": "Exo: Launch glove (JLink)",
+                "type": "cortex-debug",
+                "request": "launch",
+                "cwd": "${workspaceFolder:exo}/glove",
+                "executable": "${workspaceFolder:exo}/glove/build/last_config/glove.elf",
+                "servertype": "jlink",
+                "serverpath": "@JLINK@",
+                "gdbPath": "@GDB@",
+                "armToolchainPath": "@COMPILER@",
+                "device": "XMC4700-F144x2048",
+                "interface": "swd",
+                "preLaunchCommands": ["exec-file build/last_config/glove.hex"],
+                "overrideRestartCommands": ["starti"],
+                "svdFile": "${workspaceFolder:exo}/../mtb_shared/mtb-xmclib-cat3/release-v4.7.0/CMSIS/Infineon/SVD/XMC4700.svd",
+                "runToEntryPoint": "main",
+                "preLaunchTask": "Exo: Build glove",
                 "showDevDebugOutput": "none"
             }
         ]

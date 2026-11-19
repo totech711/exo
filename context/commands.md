@@ -70,12 +70,27 @@ and choose `exo.local.code-workspace`.
 
 ## Run a test
 
-1. Set `DEMO ?= hand` or `DEMO ?= arm` in `Makefile` and save it.
+Each XMC board has its own project folder: `robot/` (arm, hand, XBee receive)
+and `glove/` (flex sensors, Pixy cameras, XBee send). Code both use goes in
+`shared/`.
+
+Robot board:
+
+1. Set `DEMO ?= hand`, `DEMO ?= arm`, or `DEMO ?= rob` (XBee echo test) in
+   `robot/Makefile` and save it.
 2. For the hand, set `HAND_DURATION_MS` (for example, `2000`). For the arm, set
    the intended `ARM_SERVO_ID`, distinct verified A/B positions, and duration.
-3. Select **Exo: Launch (JLink)** in **Run and Debug** and press **F5**.
+3. Select **Exo: Launch robot (JLink)** in **Run and Debug** and press **F5**.
 4. It builds and flashes, then pauses at `main`. Press **F5** again to continue.
    Disable other breakpoints to observe continuous movement.
+
+Glove board: select **Exo: Launch glove (JLink)** and press **F5**.
+
+With both boards plugged into one computer, J-Link asks which probe to use
+when a launch starts; pick the serial number of the board you mean to flash.
+
+From a tools shell, the same builds are `make -C robot build DEMO=hand` and
+`make -C glove build`.
 
 Use the launch option with the **Exo:** prefix. Its build task and debugger
 paths are embedded in the local workspace, so a fresh clone does not need

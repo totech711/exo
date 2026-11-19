@@ -32,14 +32,15 @@ Open the local workspace with `code ./exo.local.code-workspace` (Windows also
 accepts `.\exo.local.code-workspace`), or use **File → Open Workspace from File…**.
 Do not open the old `mtb-example-xmc-empty-app.code-workspace` for this setup.
 
-Select **Exo: Launch (JLink)** and press **F5**. Its prelaunch task builds the
+Select **Exo: Launch robot (JLink)** or **Exo: Launch glove (JLink)** and press
+**F5**. Its prelaunch task builds that board's project and the
 selected demo, then the debugger flashes and pauses at `main`. Press **F5** again
 to continue. The **Exo:** launch configuration contains explicit GDB, toolchain,
 and J-Link paths, so stale generic Cortex-Debug settings do not control that
 launch. Its build task also uses the detected tools directly. Both configurations
 are embedded in the workspace; a fresh clone does not need `.vscode` files.
 
-Set `DEMO ?= hand` or `DEMO ?= arm` in `Makefile` before launching. For hand,
+Set `DEMO ?= hand` or `DEMO ?= arm` in `robot/Makefile` before launching. For hand,
 `HAND_DURATION_MS ?= 2000` sets each gesture transition to approximately 2 seconds.
 For arm, choose the intended ID, verified distinct A/B positions, and duration.
 Disable breakpoints when observing continuous servo movement.

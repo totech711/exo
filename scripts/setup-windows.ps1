@@ -87,22 +87,28 @@ if (Test-Path -LiteralPath $destination) {
 Write-Host "TOOLS: $tools`nGDB: $gdb`nJLINK: $jlink"
 
 if (!$SkipLibraries) {
-    $task = $workspace.tasks.tasks[1]
-    $saved = @{}
-    Push-Location $projectRoot
-    try {
-        foreach ($property in $task.options.env.PSObject.Properties) {
-            $saved[$property.Name] = [Environment]::GetEnvironmentVariable($property.Name, 'Process')
-            [Environment]::SetEnvironmentVariable($property.Name, $property.Value, 'Process')
+    # One "Exo: Get libraries <project>" task per board project (robot, glove).
+    $libTasks = @($workspace.tasks.tasks | Where-Object { $_.label -like 'Exo: Get libraries *' })
+    if ($libTasks.Count -eq 0) { throw 'Workspace template has no "Exo: Get libraries" tasks.' }
+    foreach ($task in $libTasks) {
+        $cwd = $task.options.cwd.Replace('${workspaceFolder:exo}', $projectRoot)
+        Write-Host "Running $($task.label) in $cwd"
+        $saved = @{}
+        Push-Location $cwd
+        try {
+            foreach ($property in $task.options.env.PSObject.Properties) {
+                $saved[$property.Name] = [Environment]::GetEnvironmentVariable($property.Name, 'Process')
+                [Environment]::SetEnvironmentVariable($property.Name, $property.Value, 'Process')
+            }
+            $task.args[2] | & $task.command --norc -s
+            if ($LASTEXITCODE -ne 0) { throw "make getlibs failed in $cwd (exit $LASTEXITCODE). Workspace saved; fix the reported error and rerun setup." }
+        } finally {
+            foreach ($name in $saved.Keys) { [Environment]::SetEnvironmentVariable($name, $saved[$name], 'Process') }
+            Pop-Location
         }
-        $task.args[2] | & $task.command --norc -s
-        if ($LASTEXITCODE -ne 0) { throw "make getlibs failed (exit $LASTEXITCODE). Workspace saved; fix the reported error and rerun setup." }
-    } finally {
-        foreach ($name in $saved.Keys) { [Environment]::SetEnvironmentVariable($name, $saved[$name], 'Process') }
-        Pop-Location
     }
 }
-Write-Host "Ready: $destination`nSelect Exo: Launch (JLink), then F5. F5 again continues past main."
+Write-Host "Ready: $destination`nSelect Exo: Launch robot (JLink) or Exo: Launch glove (JLink), then F5. F5 again continues past main."
 if (!$NoOpen) {
     if (Get-Command code -ErrorAction SilentlyContinue) { & code $destination }
     else { Write-Host 'In VS Code, use File > Open Workspace from File and select the file above.' }

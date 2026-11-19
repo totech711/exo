@@ -4,7 +4,20 @@ For this Exo project, start with [workspace setup and run commands](context/comm
 After installing the development tools, run `python3 scripts/setup-mac.py` on Mac
 or `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup-windows.ps1`
 on Windows from the clone's folder. This detects local tool paths, fetches the
-libraries, and opens a local workspace. Select **Exo: Launch (JLink)** to debug.
+libraries, and opens a local workspace. Select **Exo: Launch robot (JLink)** or
+**Exo: Launch glove (JLink)** to debug.
+
+Layout: each XMC4700 board is its own ModusToolbox project with its own pin
+configuration (`bsps/.../config/design.modus`).
+
+| Folder | Board | Contents |
+| --- | --- | --- |
+| `robot/` | Robot side | Hand (`DEMO=hand`), arm (`DEMO=arm`) and XBee echo (`DEMO=rob`) tests; servo-bus library |
+| `glove/` | Glove side | 5 flex sensors (ADC), 2 Pixy cameras (SPI), XBee send (not yet enabled) |
+| `shared/` | Both | Code both boards compile, such as the XBee message format |
+| `tests/` | Host PC | Unit tests for the robot code |
+
+The rest of this file is the original Infineon template README.
 
 This is a minimal starter application template for XMC&trade; MCU devices.
 

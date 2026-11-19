@@ -42,7 +42,7 @@ TARGET=APP_KIT_XMC47_RELAX_V1
 #
 # If APPNAME is edited, ensure to update or regenerate launch
 # configurations for your IDE.
-APPNAME=mtb-example-xmc-empty-app
+APPNAME=glove
 
 # Name of toolchain to use. Options include:
 #
@@ -92,6 +92,10 @@ DISABLE_COMPONENTS=
 # by default, or otherwise not found by the build system.
 SOURCES=
 
+# Code shared by every Exo board (see ../shared/README.md). SEARCH adds it to
+# auto-discovery, so its .c files compile and its headers are on the include path.
+SEARCH+=../shared
+
 # Like SOURCES, but for include directories. Value should be paths to
 # directories (without a leading -I).
 INCLUDES=
@@ -121,7 +125,7 @@ CXXFLAGS=
 ASFLAGS=
 
 # Additional / custom linker flags.
-LDFLAGS=
+LDFLAGS=-u_printf_float
 
 # Additional / custom libraries to link in to the application.
 LDLIBS=
@@ -150,9 +154,10 @@ CY_APP_PATH=
 # All .mtb files have the format, <URI>#<COMMIT>#<LOCATION>. If the <LOCATION> field
 # begins with $$ASSET_REPO$$, then the repo is deposited in the path specified by
 # the CY_GETLIBS_SHARED_PATH variable. The default location is one directory level
-# above the current app directory.
+# above the current app directory. Exo projects sit one level down, so ../../
+# keeps mtb_shared next to the repo folder, shared by robot/ and glove/.
 # This is used with CY_GETLIBS_SHARED_NAME variable, which specifies the directory name.
-CY_GETLIBS_SHARED_PATH=../
+CY_GETLIBS_SHARED_PATH=../../
 
 # Directory name of the shared repo location.
 #

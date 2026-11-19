@@ -41,7 +41,7 @@ a reference and is excluded from firmware source discovery via `.cyignore`.
 # Selecting the demo
 
 For a fresh clone, follow [automatic workspace setup](../context/commands.md).
-Select **Exo: Launch (JLink)** in the generated local workspace to build and debug
+Select **Exo: Launch robot (JLink)** in the generated local workspace to build and debug
 using this computer's detected tools.
 
 `main.c` remains the only entry point. It calls `cybsp_init()` once, then either
