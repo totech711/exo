@@ -18,13 +18,35 @@ with tempfile.TemporaryDirectory(prefix="exo-servo-test-") as directory:
         ], check=True)
         subprocess.run([str(executable)], check=True)
 
+    executable = Path(directory) / "test_arm_calibration"
+    subprocess.run(compiler + [
+        "-std=c99", "-Wall", "-Wextra", "-Werror", "-I", str(root),
+        str(root / "modules/arm_calibration.c"), str(root / "tests/test_arm_calibration.c"),
+        "-o", str(executable), "-lm",
+    ], check=True)
+    subprocess.run([str(executable)], check=True)
+
     executable = Path(directory) / "test_kinematics"
     subprocess.run(compiler + [
         "-std=c99", "-Wall", "-Wextra", "-Werror", "-I", str(root),
         str(root / "modules/kinematics.c"), str(root / "tests/test_kinematics.c"),
+        str(root / "modules/arm_calibration.c"),
         "-o", str(executable), "-lm",
     ], check=True)
     subprocess.run([str(executable)], check=True)
+
+    executable = Path(directory) / "test_ik"
+    for polar, speed in [(0, 30), (1, 30), (0, 10), (1, 37), (0, 60)]:
+        subprocess.run(compiler + [
+            "-std=c99", "-Wall", "-Wextra", "-Werror",
+            "-I", str(root / "tests/stubs"), "-I", str(root),
+            "-DAPP_IK_TEST", f"-DARM_IK_INPUT_POLAR={polar}",
+            f"-DARM_SPEED_DEG_S={speed}",
+            str(root / "modules/ik.c"), str(root / "modules/kinematics.c"),
+            str(root / "modules/arm_calibration.c"),
+            str(root / "tests/test_ik.c"), "-o", str(executable), "-lm",
+        ], check=True)
+        subprocess.run([str(executable)], check=True)
 
     executable = Path(directory) / "test_hand"
     for duration in [2000, 1013, 20]:

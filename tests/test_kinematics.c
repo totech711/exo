@@ -2,12 +2,19 @@
 #include <math.h>
 #include <stdio.h>
 #include "modules/arm_config.h"
+#include "modules/arm_calibration.h"
 #include "modules/kinematics.h"
 
 #define PI 3.14159265f
 
 static int near(float a, float b, float tolerance) { return fabsf(a - b) <= tolerance; }
 static float deg(float radians) { return radians * 180.0f / PI; }
+
+static float folded_reach(void)
+{
+    kin_limits_t limits = kin_limits();
+    return limits.r_min + (limits.r_max - limits.r_min) / 12.0f;
+}
 
 static void test_cartesian_to_polar(void)
 {
@@ -40,14 +47,20 @@ static void test_straight_up_is_reference_pose(void)
     assert(units.value[KIN_BASE] == (uint16_t)ARM_BASE_UNITS_FORWARD);
     assert(units.value[KIN_SHOULDER] == (uint16_t)ARM_SHOULDER_UNITS_VERTICAL);
     assert(units.value[KIN_ELBOW] == (uint16_t)ARM_ELBOW_UNITS_STRAIGHT);
+    float x, y, z;
+    kin_forward(&joints, &x, &y, &z);
+    assert(near(x, 0.0f, 0.01f) && near(y, 0.0f, 0.01f));
+    assert(near(z, ARM_UPPER_ARM_MM + ARM_FOREARM_MM, 0.01f));
 }
 
 static void test_round_trip_grid(void)
 {
     unsigned solved = 0;
-    for (float x = -250.0f; x <= 250.0f; x += 25.0f) {
-        for (float y = -250.0f; y <= 250.0f; y += 25.0f) {
-            for (float z = -250.0f; z <= 250.0f; z += 25.0f) {
+    const float step = (ARM_UPPER_ARM_MM + ARM_FOREARM_MM) / 15.0f;
+    for (int ix = -15; ix <= 15; ++ix) {
+        for (int iy = -15; iy <= 15; ++iy) {
+            for (int iz = -15; iz <= 15; ++iz) {
+                float x = ix * step, y = iy * step, z = iz * step;
                 kin_joints_t joints;
                 kin_units_t units;
                 if (kin_solve(kin_cartesian_to_polar(x, y, z), &joints, &units) != KIN_OK) { continue; }
@@ -55,6 +68,14 @@ static void test_round_trip_grid(void)
                 kin_forward(&joints, &fx, &fy, &fz);
                 assert(near(fx, x, 0.5f) && near(fy, y, 0.5f) && near(fz, z, 0.5f));
                 for (int joint = 0; joint < KIN_JOINTS; ++joint) { assert(units.value[joint] <= 1000U); }
+                const uint8_t ids[] = {6, 5, 4};
+                for (int joint = 0; joint < KIN_JOINTS; ++joint) {
+                    float angle;
+                    assert(arm_servo_angle(ids[joint], units.value[joint], &angle));
+                    joints.angle[joint] = angle * PI / 180.0f;
+                }
+                kin_forward(&joints, &fx, &fy, &fz);
+                assert(near(fx, x, 1.0f) && near(fy, y, 1.0f) && near(fz, z, 1.0f));
                 ++solved;
             }
         }
@@ -71,7 +92,10 @@ static void test_rejections(void)
     assert(kin_solve(kin_cartesian_to_polar(reach + 1.0f, 0.0f, 0.0f), &joints, &units) == KIN_TOO_FAR);
     assert(kin_solve(kin_cartesian_to_polar(1.0f, 0.0f, 0.0f), &joints, &units) == KIN_TOO_CLOSE);
     assert(kin_solve(kin_cartesian_to_polar(50.0f, 50.0f, 50.0f), &joints, &units) == KIN_TOO_CLOSE);
-    assert(kin_solve(kin_cartesian_to_polar(-150.0f, -1.0f, 0.0f), &joints, &units) == KIN_BASE_LIMIT);
+    /* The reversed base also fails here: the shoulder cannot reach this low. */
+    kin_polar_t low_target = { reach - 1.0f, -179.0f * PI / 180.0f, -84.0f * PI / 180.0f };
+    assert(kin_solve(low_target, &joints, &units) == KIN_BASE_LIMIT);
+    assert(joints.angle[0] == 0.0f && joints.angle[1] == 0.0f && joints.angle[2] == 0.0f);
     assert(units.value[0] == 123 && units.value[1] == 456 && units.value[2] == 789);
 }
 
@@ -79,14 +103,44 @@ static void test_elbow_down_fallback(void)
 {
     kin_joints_t joints;
     kin_units_t units;
-    kin_polar_t target = { 150.0f, 0.0f, 170.0f * PI / 180.0f };
+    kin_polar_t target = { folded_reach(), 0.0f, 170.0f * PI / 180.0f };
     assert(kin_solve(target, &joints, &units) == KIN_OK);
-    assert(joints.angle[KIN_ELBOW] < 0.0f);
+    assert(joints.angle[KIN_ELBOW] > 0.0f);
 
     float x, y, z, fx, fy, fz;
     kin_polar_to_cartesian(target, &x, &y, &z);
     kin_forward(&joints, &fx, &fy, &fz);
     assert(near(fx, x, 0.5f) && near(fy, y, 0.5f) && near(fz, z, 0.5f));
+}
+
+static void test_backward_reach(void)
+{
+    /* Scale the original p 150 0 170 regression to the configured links.
+       Cover both sides of the azimuth wrap, above and below the shoulder. */
+    for (int azimuth = -45; azimuth <= 45; azimuth += 45) {
+        for (int elevation = 170; elevation <= 190; elevation += 20) {
+            kin_polar_t polar = { folded_reach(), azimuth * PI / 180.0f, elevation * PI / 180.0f };
+            kin_joints_t polar_joints, cartesian_joints;
+            kin_units_t polar_units, cartesian_units;
+            float x, y, z, fx, fy, fz;
+            kin_polar_to_cartesian(polar, &x, &y, &z);
+            assert(kin_solve(polar, &polar_joints, &polar_units) == KIN_OK);
+            assert(kin_solve(kin_cartesian_to_polar(x, y, z), &cartesian_joints, &cartesian_units) == KIN_OK);
+            kin_forward(&cartesian_joints, &fx, &fy, &fz);
+            assert(near(fx, x, 0.01f) && near(fy, y, 0.01f) && near(fz, z, 0.01f));
+            for (int joint = 0; joint < KIN_JOINTS; ++joint) {
+                assert(cartesian_units.value[joint] == polar_units.value[joint]);
+            }
+        }
+    }
+
+    /* Scale the reachable point previously used as a base-limit rejection. */
+    kin_joints_t joints;
+    kin_units_t units;
+    float x, y, z;
+    assert(kin_solve(kin_cartesian_to_polar(-folded_reach(), -1.0f, 0.0f), &joints, &units) == KIN_OK);
+    kin_forward(&joints, &x, &y, &z);
+    assert(near(x, -folded_reach(), 0.01f) && near(y, -1.0f, 0.01f) && near(z, 0.0f, 0.01f));
 }
 
 static void test_limits(void)
@@ -99,8 +153,45 @@ static void test_limits(void)
     assert(near(limits.r_max, ARM_UPPER_ARM_MM + ARM_FOREARM_MM, 1e-3f));
     assert(near(deg(limits.angle_min[KIN_BASE]), -120.0f, 0.01f));
     assert(near(deg(limits.angle_max[KIN_BASE]), 120.0f, 0.01f));
-    assert(near(deg(limits.angle_min[KIN_SHOULDER]), -30.0f, 0.01f));
-    assert(near(deg(limits.angle_max[KIN_SHOULDER]), 210.0f, 0.01f));
+    assert(near(deg(limits.angle_min[KIN_SHOULDER]), 0.0f, 0.01f));
+    assert(near(deg(limits.angle_max[KIN_SHOULDER]), 180.0f, 0.01f));
+    assert(near(deg(limits.angle_min[KIN_ELBOW]), -125.0f, 0.01f));
+    assert(near(deg(limits.angle_max[KIN_ELBOW]), 120.0f, 0.01f));
+}
+
+static void test_wrist_leveling(void)
+{
+    kin_joints_t joints;
+    kin_units_t units;
+    kin_wrist_t wrist;
+    for (int y = 100; y <= 130; y += 30) {
+        assert(kin_solve_level(kin_cartesian_to_polar(0.0f, (float)y, 0.0f),
+                              &joints, &units, &wrist) == KIN_OK);
+        float x, fy, z;
+        kin_forward(&joints, &x, &fy, &z);
+        assert(near(x, 0.0f, 0.01f) && near(fy, (float)y, 0.01f) && near(z, 0.0f, 0.01f));
+        assert(joints.angle[KIN_ELBOW] < 0.0f); /* Forearm bends down in the measured convention. */
+        assert(near(joints.angle[KIN_SHOULDER] + joints.angle[KIN_ELBOW] + wrist.angle, 0.0f, 1e-5f));
+        float shoulder_deg, elbow_deg, wrist_deg;
+        assert(arm_servo_angle(5, units.value[KIN_SHOULDER], &shoulder_deg));
+        assert(arm_servo_angle(4, units.value[KIN_ELBOW], &elbow_deg));
+        assert(arm_servo_angle(3, wrist.units, &wrist_deg));
+        assert(near(wrist_deg, deg(wrist.angle), 0.126f));
+        assert(near(shoulder_deg + elbow_deg + wrist_deg, 0.0f, 0.41f));
+    }
+
+    /* Reachable wrist position, but neither elbow configuration can level the hand. */
+    kin_polar_t behind = {195.0f, 0.0f, 140.0f * PI / 180.0f};
+    assert(kin_solve(behind, &joints, &units) == KIN_OK);
+    kin_joints_t saved_joints = joints;
+    kin_units_t saved_units = units;
+    kin_wrist_t saved_wrist = wrist;
+    assert(kin_solve_level(behind, &joints, &units, &wrist) == KIN_WRIST_LIMIT);
+    for (int i = 0; i < KIN_JOINTS; ++i) {
+        assert(joints.angle[i] == saved_joints.angle[i]);
+        assert(units.value[i] == saved_units.value[i]);
+    }
+    assert(wrist.angle == saved_wrist.angle && wrist.units == saved_wrist.units);
 }
 
 int main(void)
@@ -110,7 +201,9 @@ int main(void)
     test_round_trip_grid();
     test_rejections();
     test_elbow_down_fallback();
+    test_backward_reach();
     test_limits();
-    printf("PASS: polar conversion, reference pose, IK/FK round trip, rejections, elbow-down fallback, limits\n");
+    test_wrist_leveling();
+    printf("PASS: polar conversion, reference pose, IK/FK round trip, rejections, elbow-down fallback, backward reach, limits, wrist leveling\n");
     return 0;
 }

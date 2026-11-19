@@ -239,6 +239,41 @@ Save the Makefile and use **Exo: Launch (JLink)** to rebuild and flash, or run
 - The team reports that the arm moved after configuring the UART correctly on Windows. The earlier lack of movement was resolved by that configuration change.
 - The arm test now enables torque for the selected ID, moves to A once, then repeats midpoint → B → midpoint → A → B → A. The last two moves use half the configured duration; holds are 1 second, with a 2-second hold at the end of each cycle. A and B are angular targets for one servo, not Cartesian X/Y coordinates. Coordinated X/Y/Z control will require the arm geometry and joint calibration.
 
+### Robotic Arm Geometry
+
+- On November 18, 2026, the team confirmed a **95 mm axis-to-axis distance from
+  servo 4 to servo 3**, correcting the earlier 950 mm measurement entry.
+- The team confirmed that X/Y/Z targets **servo 3's wrist axis**, relative to
+  an origin with XY at servo 6's rotation center and Z at servo 5's rotation
+  center height (the model assumes those axes intersect). `ARM_FOREARM_MM` is **95 mm**, from
+  servo 4's axis to servo 3's axis. The servo 5-to-4 distance
+  (`ARM_UPPER_ARM_MM`) is confirmed as **100 mm center-to-center**.
+- Servo 1's gripper will eventually be replaced with the robotic hand. The
+  wrist-axis target remains the same; offsets to the palm or fingertips are
+  outside this position model. Servo 3 now compensates forearm pitch using
+  `wrist = -(shoulder + elbow)` in the team's positive-upward convention to
+  target horizontal hand pitch. Its rotation does not change the modeled
+  wrist-axis position. Servo 2 is commanded to measured roll 0° (input 0),
+  giving a downward-facing palm with horizontal hand pitch. All five servos
+  2–6 are queued and started together. This does not implement table collision checking.
+- The team observed different settled wrist heights for different Y targets at
+  Z=0. The confirmed 100/95 mm model predicts the same height; shoulder/elbow
+  calibration has now been updated from the team's measured data; physical
+  endpoint validation is still needed.
+  The terminal accepts direct `servoID position` commands (IDs 1–6) for this
+  calibration, bypassing automatic leveling.
+- `ARM_SPEED_DEG_S` in `Makefile` sets the IK/direct-command joint-speed limit
+  (currently 60 degrees/second in the user's Makefile, whole numbers 10–240).
+  Each move uses the steepest crossed calibration slope to bound angular speed
+  under raw-unit interpolation. Startup budgets the full permitted range;
+  subsequent moves use completed commanded targets. This is an angular speed
+  limit, not constant Cartesian speed or acceleration control.
+- Full raw measurements, coordinate and joint definitions, least-squares
+  slopes/intercepts/R², and the servo 2 R² discrepancy are recorded in
+  [Measured arm servo calibration](servo-calibration.md). Firmware uses
+  piecewise interpolation so the defined reference positions remain exact.
+  Servo 5 is limited to 140–840 and servo 3 to 0–945, including direct commands.
+
 ### Robotic Arm Move Packet
 
 `servo_bus_build_move()` in `library/servo_bus.c` constructs a 10-byte packet

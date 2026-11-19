@@ -4,59 +4,72 @@
 /*
  * Arm geometry and servo calibration for inverse kinematics.
  *
- * Coordinate frame: the origin is the shoulder (servo 5) pivot, on the base
- * (servo 6) rotation axis. +x points forward when the base is at
- * ARM_BASE_UNITS_FORWARD, +y is to the arm's left, +z is up. Lengths are mm.
+ * Origin: XY is the base (servo 6) rotation center; Z is the height of the
+ * shoulder (servo 5) rotation center. The model assumes servo 5 lies on the
+ * base rotation axis. +x is the direction at ID6=500, ID5=840; +y is CCW
+ * from +x when viewed from above; +z is up (ID5=500). Lengths are mm.
+ * X/Y/Z targets the center of the wrist (servo 3) rotation axis.
  *
  * Joint angles:
  *   base     - rotation from +x toward +y, seen from above (0 = forward)
  *   shoulder - upper arm elevation above horizontal, toward the base's
  *              forward direction (90 = straight up)
- *   elbow    - forearm bend relative to the upper arm (0 = straight,
- *              positive = forearm tips down/forward)
+ *   elbow    - forearm relative to upper arm (0 = aligned, positive tips up)
+ *   wrist    - hand pitch relative to forearm (0 = aligned, positive tips up)
+ *   roll     - at shoulder=90, elbow=wrist=0: 0 means palm toward +x;
+ *              positive rotates CCW about +z like the base
  *
- * Servo position units are 0..1000, about 0..240 degrees. Each joint's _DIR is
- * +1 if increasing units increases that joint's angle, -1 if it decreases it.
+ * All measured mappings are in arm_calibration.c. Servo 5 and servo 4 angles
+ * DECREASE as raw position increases. See context/servo-calibration.md.
  */
 
-/* Shoulder (servo 5) axis to elbow (servo 4) axis. */
+/* Shoulder (servo 5) axis to elbow (servo 4) axis; confirmed center-to-center. */
 #ifndef ARM_UPPER_ARM_MM
 #define ARM_UPPER_ARM_MM 100.0f
 #endif
 
-/* Elbow (servo 4) axis to the tool point, with the wrist (servo 3) straight. */
+/* Elbow (servo 4) axis to wrist (servo 3) axis; reported axis-to-axis length. */
 #ifndef ARM_FOREARM_MM
-#define ARM_FOREARM_MM 160.0f
+#define ARM_FOREARM_MM 95.0f
 #endif
 
 #define ARM_BASE_ID     6U
 #define ARM_SHOULDER_ID 5U
 #define ARM_ELBOW_ID    4U
 
-/* The wrist is held straight at startup so ARM_FOREARM_MM stays valid. */
+/* Wrist pitch does not change the modeled wrist-axis position. */
 #define ARM_WRIST_ID             3U
 #define ARM_WRIST_UNITS_STRAIGHT 500U
+#define ARM_WRIST_UNITS_MIN      0U
+#define ARM_WRIST_UNITS_MAX      945U
 
-#define ARM_UNITS_PER_DEG (1000.0f / 240.0f)
+#define ARM_ROLL_ID              2U
+#define ARM_ROLL_UNITS_MIN       0U
+#define ARM_ROLL_UNITS_MAX       1000U
+/* Neutral measured roll, keeping the palm down when hand pitch is horizontal. */
+#define ARM_HAND_ROLL_DEG        0.0f
 
 #define ARM_BASE_UNITS_FORWARD 500.0f
-#define ARM_BASE_DIR           1
-#define ARM_BASE_UNITS_MIN     0.0f
-#define ARM_BASE_UNITS_MAX     1000.0f
+#define ARM_BASE_UNITS_MIN     0U
+#define ARM_BASE_UNITS_MAX     1000U
 
 #define ARM_SHOULDER_UNITS_VERTICAL 500.0f
-#define ARM_SHOULDER_DIR            1
-#define ARM_SHOULDER_UNITS_MIN      0.0f
-#define ARM_SHOULDER_UNITS_MAX      1000.0f
+#define ARM_SHOULDER_UNITS_MIN      140U
+#define ARM_SHOULDER_UNITS_MAX      840U
 
-#define ARM_ELBOW_UNITS_STRAIGHT 500.0f
-#define ARM_ELBOW_DIR            1
-#define ARM_ELBOW_UNITS_MIN      0.0f
-#define ARM_ELBOW_UNITS_MAX      1000.0f
+#define ARM_ELBOW_UNITS_STRAIGHT 483.0f
+#define ARM_ELBOW_UNITS_MIN      0U
+#define ARM_ELBOW_UNITS_MAX      1000U
 
-/* Servo travel time for each commanded target. */
-#ifndef ARM_IK_MOVE_MS
-#define ARM_IK_MOVE_MS 1000U
+/* Maximum commanded joint speed; Makefile passes this for DEMO=ik.
+   At least 10 deg/s lets the worst calibrated startup budget (300 degrees
+   for ID4's steepest segment over full raw travel) fit the protocol's
+   30000 ms duration limit. Use whole degrees/second. */
+#ifndef ARM_SPEED_DEG_S
+#define ARM_SPEED_DEG_S 30
+#endif
+#if ARM_SPEED_DEG_S < 10 || ARM_SPEED_DEG_S > 240
+#error "ARM_SPEED_DEG_S must be a whole number from 10 to 240 degrees/second"
 #endif
 
 #endif

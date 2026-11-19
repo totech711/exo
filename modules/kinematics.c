@@ -1,24 +1,13 @@
 #include "kinematics.h"
 #include "arm_config.h"
+#include "arm_calibration.h"
 #include <math.h>
+#include <stddef.h>
 
 #define KIN_PI 3.14159265f
 
-typedef struct {
-    float units_at_ref;
-    float ref_deg;
-    int dir;
-    float units_min;
-    float units_max;
-} joint_cal_t;
-
-static const joint_cal_t calibration[KIN_JOINTS] = {
-    [KIN_BASE] = { ARM_BASE_UNITS_FORWARD, 0.0f, ARM_BASE_DIR,
-                   ARM_BASE_UNITS_MIN, ARM_BASE_UNITS_MAX },
-    [KIN_SHOULDER] = { ARM_SHOULDER_UNITS_VERTICAL, 90.0f, ARM_SHOULDER_DIR,
-                       ARM_SHOULDER_UNITS_MIN, ARM_SHOULDER_UNITS_MAX },
-    [KIN_ELBOW] = { ARM_ELBOW_UNITS_STRAIGHT, 0.0f, ARM_ELBOW_DIR,
-                    ARM_ELBOW_UNITS_MIN, ARM_ELBOW_UNITS_MAX }
+static const uint8_t joint_ids[KIN_JOINTS] = {
+    ARM_BASE_ID, ARM_SHOULDER_ID, ARM_ELBOW_ID
 };
 
 static float to_deg(float radians) { return radians * (180.0f / KIN_PI); }
@@ -29,16 +18,6 @@ static float clamp_unit(float value)
     if (value > 1.0f) { return 1.0f; }
     if (value < -1.0f) { return -1.0f; }
     return value;
-}
-
-static float angle_to_units(const joint_cal_t *cal, float angle)
-{
-    return cal->units_at_ref + (float)cal->dir * (to_deg(angle) - cal->ref_deg) * ARM_UNITS_PER_DEG;
-}
-
-static float units_to_angle(const joint_cal_t *cal, float units)
-{
-    return to_rad(cal->ref_deg + (units - cal->units_at_ref) / ((float)cal->dir * ARM_UNITS_PER_DEG));
 }
 
 kin_polar_t kin_cartesian_to_polar(float x, float y, float z)
@@ -62,21 +41,18 @@ void kin_polar_to_cartesian(kin_polar_t polar, float *x, float *y, float *z)
 
 kin_status_t kin_joints_to_units(const kin_joints_t *joints, kin_units_t *units)
 {
-    float values[KIN_JOINTS];
+    kin_units_t candidate;
     for (int joint = 0; joint < KIN_JOINTS; ++joint) {
-        const joint_cal_t *cal = &calibration[joint];
-        values[joint] = angle_to_units(cal, joints->angle[joint]);
-        if (values[joint] < cal->units_min || values[joint] > cal->units_max) {
+        if (!arm_servo_position(joint_ids[joint], to_deg(joints->angle[joint]), &candidate.value[joint])) {
             return (kin_status_t)(KIN_BASE_LIMIT + joint);
         }
     }
-    for (int joint = 0; joint < KIN_JOINTS; ++joint) {
-        units->value[joint] = (uint16_t)(values[joint] + 0.5f);
-    }
+    *units = candidate;
     return KIN_OK;
 }
 
-kin_status_t kin_solve(kin_polar_t target, kin_joints_t *joints, kin_units_t *units)
+static kin_status_t solve(kin_polar_t target, kin_joints_t *joints,
+                           kin_units_t *units, kin_wrist_t *wrist)
 {
     const float upper = ARM_UPPER_ARM_MM;
     const float fore = ARM_FOREARM_MM;
@@ -90,28 +66,53 @@ kin_status_t kin_solve(kin_polar_t target, kin_joints_t *joints, kin_units_t *un
         (upper * upper + target.r * target.r - fore * fore) / (2.0f * upper * target.r)));
 
     kin_status_t first_status = KIN_OK;
-    for (int sign = 1; sign >= -1; sign -= 2) {
-        kin_joints_t candidate = { .angle = {
-            [KIN_BASE] = target.theta,
-            [KIN_SHOULDER] = target.phi + (float)sign * offset,
-            [KIN_ELBOW] = (float)sign * bend
-        } };
-        kin_units_t candidate_units;
-        kin_status_t status = kin_joints_to_units(&candidate, &candidate_units);
-        if (status == KIN_OK) {
-            *joints = candidate;
-            *units = candidate_units;
-            return KIN_OK;
+    for (int reversed = 0; reversed < 2; ++reversed) {
+        /* Turning the base by pi and reflecting elevation about pi/2
+           preserves XYZ while allowing the arm to reach behind the base. */
+        float base = reversed ? remainderf(target.theta + KIN_PI, 2.0f * KIN_PI) : target.theta;
+        float elevation = reversed ? KIN_PI - target.phi : target.phi;
+        for (int sign = 1; sign >= -1; sign -= 2) {
+            kin_joints_t candidate = { .angle = {
+                [KIN_BASE] = base,
+                [KIN_SHOULDER] = elevation + (float)sign * offset,
+                [KIN_ELBOW] = -(float)sign * bend
+            } };
+            kin_units_t candidate_units;
+            kin_status_t status = kin_joints_to_units(&candidate, &candidate_units);
+            kin_wrist_t candidate_wrist = {0};
+            if (status == KIN_OK && wrist != NULL) {
+                candidate_wrist.angle = -(candidate.angle[KIN_SHOULDER] + candidate.angle[KIN_ELBOW]);
+                if (!arm_servo_position(ARM_WRIST_ID, to_deg(candidate_wrist.angle), &candidate_wrist.units)) {
+                    status = KIN_WRIST_LIMIT;
+                }
+            }
+            if (status == KIN_OK) {
+                *joints = candidate;
+                *units = candidate_units;
+                if (wrist != NULL) { *wrist = candidate_wrist; }
+                return KIN_OK;
+            }
+            if (reversed == 0 && sign == 1) { first_status = status; }
         }
-        if (sign == 1) { first_status = status; }
     }
     return first_status;
+}
+
+kin_status_t kin_solve(kin_polar_t target, kin_joints_t *joints, kin_units_t *units)
+{
+    return solve(target, joints, units, NULL);
+}
+
+kin_status_t kin_solve_level(kin_polar_t target, kin_joints_t *joints,
+                             kin_units_t *units, kin_wrist_t *wrist)
+{
+    return solve(target, joints, units, wrist);
 }
 
 void kin_forward(const kin_joints_t *joints, float *x, float *y, float *z)
 {
     float shoulder = joints->angle[KIN_SHOULDER];
-    float forearm = shoulder - joints->angle[KIN_ELBOW];
+    float forearm = shoulder + joints->angle[KIN_ELBOW];
     float horizontal = ARM_UPPER_ARM_MM * cosf(shoulder) + ARM_FOREARM_MM * cosf(forearm);
     *x = horizontal * cosf(joints->angle[KIN_BASE]);
     *y = horizontal * sinf(joints->angle[KIN_BASE]);
@@ -124,9 +125,12 @@ kin_limits_t kin_limits(void)
     const float fore = ARM_FOREARM_MM;
     kin_limits_t limits = { .r_max = upper + fore };
     for (int joint = 0; joint < KIN_JOINTS; ++joint) {
-        const joint_cal_t *cal = &calibration[joint];
-        float a = units_to_angle(cal, cal->units_min);
-        float b = units_to_angle(cal, cal->units_max);
+        uint16_t minimum, maximum;
+        float at_min, at_max;
+        arm_servo_units_limits(joint_ids[joint], &minimum, &maximum);
+        arm_servo_angle(joint_ids[joint], minimum, &at_min);
+        arm_servo_angle(joint_ids[joint], maximum, &at_max);
+        float a = to_rad(at_min), b = to_rad(at_max);
         limits.angle_min[joint] = (a < b) ? a : b;
         limits.angle_max[joint] = (a < b) ? b : a;
     }
@@ -147,6 +151,7 @@ const char *kin_status_text(kin_status_t status)
     case KIN_BASE_LIMIT: return "base servo (6) out of range";
     case KIN_SHOULDER_LIMIT: return "shoulder servo (5) out of range";
     case KIN_ELBOW_LIMIT: return "elbow servo (4) out of range";
+    case KIN_WRIST_LIMIT: return "wrist servo (3) cannot keep the hand level within its range";
     }
     return "unknown";
 }

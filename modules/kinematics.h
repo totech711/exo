@@ -5,7 +5,9 @@
 
 enum { KIN_BASE, KIN_SHOULDER, KIN_ELBOW, KIN_JOINTS };
 
-/* r in mm; theta (azimuth from +x toward +y) and phi (elevation above the
+/* Target is the wrist (servo 3) axis. Origin: base rotation center in XY,
+   shoulder rotation-center height in Z (assumes shoulder lies on base axis).
+   r in mm; theta (azimuth from +x toward +y) and phi (elevation above the
    horizontal plane) in radians. */
 typedef struct { float r; float theta; float phi; } kin_polar_t;
 
@@ -14,6 +16,9 @@ typedef struct { float angle[KIN_JOINTS]; } kin_joints_t;
 
 /* Servo positions, 0..1000. */
 typedef struct { uint16_t value[KIN_JOINTS]; } kin_units_t;
+
+/* Wrist pitch relative to the forearm (positive tips the hand upward). */
+typedef struct { float angle; uint16_t units; } kin_wrist_t;
 
 typedef struct {
     float r_min;
@@ -28,15 +33,23 @@ typedef enum {
     KIN_TOO_CLOSE,
     KIN_BASE_LIMIT,
     KIN_SHOULDER_LIMIT,
-    KIN_ELBOW_LIMIT
+    KIN_ELBOW_LIMIT,
+    KIN_WRIST_LIMIT
 } kin_status_t;
 
 kin_polar_t kin_cartesian_to_polar(float x, float y, float z);
 void kin_polar_to_cartesian(kin_polar_t polar, float *x, float *y, float *z);
 
-/* Elbow-up is tried first, then elbow-down. On failure, returns the elbow-up
-   reason and leaves joints and units unchanged. */
+/* Tries elbow-up, then elbow-down at the supplied base azimuth, then both
+   with the base turned by pi and the arm reaching backward. On failure,
+   returns the first candidate's reason and leaves joints and units unchanged. */
 kin_status_t kin_solve(kin_polar_t target, kin_joints_t *joints, kin_units_t *units);
+
+/* Also requires horizontal hand pitch: shoulder + elbow + wrist = 0.
+   Tries alternate IK candidates when wrist travel prevents leveling. Outputs
+   are unchanged on failure. Requires calibrated wrist pitch and neutral roll. */
+kin_status_t kin_solve_level(kin_polar_t target, kin_joints_t *joints,
+                             kin_units_t *units, kin_wrist_t *wrist);
 
 kin_status_t kin_joints_to_units(const kin_joints_t *joints, kin_units_t *units);
 void kin_forward(const kin_joints_t *joints, float *x, float *y, float *z);

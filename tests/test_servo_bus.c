@@ -122,6 +122,21 @@ int main(void)
     assert(memcmp(sent, torque_off, sizeof(torque_off)) == 0);
 
     sent_count = 0;
+    assert(!servo_move_wait(NULL, 6, 500, 2000));
+    assert(!servo_move_wait(&test_uart, 254, 500, 2000));
+    assert(!servo_move_wait(&test_uart, 6, 1001, 2000));
+    assert(!servo_move_wait(&test_uart, 6, 500, 30001));
+    assert(!servo_start_queued(NULL));
+    assert(sent_count == 0);
+    const uint8_t queued[] = {0x55, 0x55, 6, 7, 7, 0xF4, 1, 0xD0, 7, 0x1F};
+    assert(servo_move_wait(&test_uart, 6, 500, 2000));
+    assert(sent_count == sizeof(queued) && memcmp(sent, queued, sizeof(queued)) == 0);
+    sent_count = 0;
+    const uint8_t start[] = {0x55, 0x55, 0xFE, 3, 11, 0xF3};
+    assert(servo_start_queued(&test_uart));
+    assert(sent_count == sizeof(start) && memcmp(sent, start, sizeof(start)) == 0);
+
+    sent_count = 0;
     if (setjmp(finished) == 0) { arm_run(); }
     assert(delays == 13U);
     puts("PASS: packets, bounds, FIFO backpressure, torque enable, and two deliberate movement cycles");

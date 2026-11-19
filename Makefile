@@ -100,6 +100,10 @@ INCLUDES=
 DEFINES=
 
 DEMO ?= ik
+# IK startup input: cartesian (x y z) or polar (r theta phi); c/p switches at runtime.
+IK_INPUT_MODE ?= cartesian
+# IK and direct-servo speed limit in whole degrees/second (10..240).
+ARM_SPEED_DEG_S ?= 60
 HAND_DURATION_MS ?= 5000
 ARM_UART ?= XMC_UART1_CH0
 ARM_SERVO_ID ?= 2
@@ -121,7 +125,14 @@ DEFINES+=HAND_DURATION_MS=$(HAND_DURATION_MS)
 else ifeq ($(DEMO),rob)
 DEFINES+=APP_ROB_TEST XBEE_UART_HW=$(ROB_UART)
 else ifeq ($(DEMO),ik)
-DEFINES+=APP_IK_TEST ARM_UART_HW=$(ARM_UART)
+DEFINES+=APP_IK_TEST ARM_UART_HW=$(ARM_UART) ARM_SPEED_DEG_S=$(ARM_SPEED_DEG_S)
+ifeq ($(IK_INPUT_MODE),polar)
+DEFINES+=ARM_IK_INPUT_POLAR=1
+else ifeq ($(IK_INPUT_MODE),cartesian)
+DEFINES+=ARM_IK_INPUT_POLAR=0
+else
+$(error IK_INPUT_MODE must be cartesian or polar)
+endif
 else
 $(error DEMO must be hand, arm, rob, or ik)
 endif

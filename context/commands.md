@@ -70,12 +70,27 @@ and choose `exo.local.code-workspace`.
 
 ## Run a test
 
-1. Set `DEMO ?= hand` or `DEMO ?= arm` in `Makefile` and save it.
+1. Set `DEMO ?= hand`, `DEMO ?= arm` or `DEMO ?= ik` in `Makefile` and save it.
 2. For the hand, set `HAND_DURATION_MS` (for example, `2000`). For the arm, set
    the intended `ARM_SERVO_ID`, distinct verified A/B positions, and duration.
 3. Select **Exo: Launch (JLink)** in **Run and Debug** and press **F5**.
 4. It builds and flashes, then pauses at `main`. Press **F5** again to continue.
    Disable other breakpoints to observe continuous movement.
+
+## Open the serial terminal
+
+The `ik` demo reads targets from, and prints to, the board's USB serial port
+(115200 baud). On Mac:
+
+```sh
+screen /dev/tty.usbmodem0005912152241 115200
+```
+
+The number in the device name is specific to this board; run
+`ls /dev/tty.usbmodem*` to find it on another one. Quit `screen` with
+**Ctrl-A**, then **K**, then **Y**.
+
+## Launch notes
 
 Use the launch option with the **Exo:** prefix. Its build task and debugger
 paths are embedded in the local workspace, so a fresh clone does not need

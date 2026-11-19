@@ -7,10 +7,14 @@ XMCLib UART writes. It does not initialize peripherals. Call it after
 ```c
 bool servo_move(XMC_USIC_CH_t *uart, uint8_t servo_id,
                 uint16_t position, uint16_t duration_ms);
+bool servo_move_wait(XMC_USIC_CH_t *uart, uint8_t servo_id,
+                     uint16_t position, uint16_t duration_ms);
+bool servo_start_queued(XMC_USIC_CH_t *uart);
 bool servo_set_torque(XMC_USIC_CH_t *uart, uint8_t servo_id, bool enabled);
 ```
 
-- IDs: 0–253. Broadcasts are deliberately excluded from this first test.
+- Individual move/torque IDs: 0–253. `servo_start_queued()` broadcasts only the
+  group start command to ID 254; it starts all pending moves on this bus.
 - Position: raw protocol units, 0–1000 (approximately 0–240 degrees on compatible
   servos), not PWM pulse widths. Mechanical limits can be narrower.
 - Duration: milliseconds, 0–30000. The arm demo requires at least 1 ms.
@@ -27,6 +31,11 @@ The torque command is `55 55 ID 04 1F ENABLE CHECKSUM`, with ENABLE equal to
 1 for torque on and 0 for torque off. The arm test enables torque for the selected
 ID once, waits 10 ms, then starts its movement sequence. It implements no reads,
 ID assignment, or half-duplex turnaround. The servo needs its external power supply.
+
+Queued moves use command 7 instead of 1; the checksum is recomputed. After all
+targets are queued, `servo_start_queued()` sends `55 55 FE 03 0B F3` (command 11).
+These commands match the bundled LewanSoul Python reference. Hardware must
+support MOVE_TIME_WAIT_WRITE and MOVE_START for coordinated IK motion.
 
 The bus interface must be electrically compatible with the XMC board, with a
 shared ground and an appropriate servo power supply. Servo feedback uses the
@@ -130,43 +139,123 @@ inverse kinematics demo below.
 
 # Inverse kinematics demo
 
-`DEMO=ik` moves servos 6 (base), 5 (shoulder) and 4 (elbow) to an X/Y/Z target
-typed into a serial terminal. It uses the same arm UART as `DEMO=arm`. At startup
-it moves the wrist (servo 3) to `ARM_WRIST_UNITS_STRAIGHT` and holds it there;
-servos 6, 5 and 4 stay where they are until the first target.
+`DEMO=ik` moves servos 6 (base), 5 (shoulder) and 4 (elbow) to a Cartesian or polar target
+typed into a serial terminal, while servo 3 compensates for forearm pitch to
+keep the hand level, and servo 2 is set to measured roll 0° for a downward-facing
+palm. It uses the same arm UART as `DEMO=arm`. Startup enables
+torque on servos 2–6 without sending a position target. The initial
+pose is not measured; leveling can only be established at the first valid target.
+
+The target is the center of **servo 3's wrist axis**. The origin has XY at
+servo 6's rotation center and Z at servo 5's rotation-center height; the model
+assumes the shoulder lies on the base axis. Replacing servo 1's gripper with the robotic hand does not change
+this target point. Palm/fingertip offsets are separate from this position model.
+The leveling model uses the team's measured pitch and palm-roll conventions.
 
 ```sh
 make program DEMO=ik
 ```
+
+Set `IK_INPUT_MODE ?= polar` in `Makefile` to start with plain `r theta phi` triples,
+or leave it at `cartesian` (the default) for plain `x y z` triples. You can also
+override it when building/programming:
+
+```sh
+make program DEMO=ik IK_INPUT_MODE=polar
+```
+
+In polar mode, `150 0 30` means a wrist axis 150 mm from the shoulder, at zero
+azimuth and 30 degrees above horizontal. `r` is the full 3D distance from the
+shoulder; theta is measured from +x toward +y, and phi above the horizontal
+plane. Both input angles are degrees. Enter `c` or `p` on its own to switch
+between Cartesian and polar input immediately, without moving any servos.
+Uppercase `C`/`P` also works. The terminal confirms the new mode, and `?` shows
+the current mode. Runtime selection lasts until reset; the Makefile setting
+chooses the startup mode and requires rebuilding/flashing when changed.
 
 Open the board's USB serial port at 115200 baud, 8N1 (for example
 `screen /dev/tty.usbmodem* 115200`). The terminal accepts:
 
 | Input | Meaning |
 | --- | --- |
-| `x y z` | Target in mm. Origin is the shoulder pivot, +x forward, +z up |
-| `p r theta phi` | Target in polar form: mm, azimuth deg, elevation deg |
+| `c` / `p` | Switch to Cartesian / polar input without moving |
+| `x y z` | In Cartesian mode: target in mm. Origin is the shoulder pivot, +x forward, +z up |
+| `r theta phi` | In polar mode: radius mm, azimuth deg, elevation deg |
+| `p r theta phi` | Explicit polar target in either mode; does not change the current mode |
+| `id position` | Direct servo move in either mode: integer ID 1–6, integer units 0–1000, subject to configured limits |
 | `?` | Help, reach and joint angle ranges |
 
-Each target is converted to polar coordinates (`kin_cartesian_to_polar()`).
+Cartesian targets are converted to polar coordinates (`kin_cartesian_to_polar()`).
 The base follows the azimuth theta, and the shoulder and elbow are solved from r
 and the elevation phi using the two link lengths. Elbow-up is tried first, then
-elbow-down. Targets outside the reach or a servo's 0–1000 range are rejected
-without moving. Each move takes `ARM_IK_MOVE_MS` (1000 ms by default).
+elbow-down. If neither fits the joint limits, both are tried with the base turned
+180 degrees and the arm reaching backward to the same target. Targets outside
+the reach or all candidate servo ranges are rejected
+without moving. Wrist travel is also checked for each IK candidate. A target
+that can position the wrist but cannot keep the hand level is rejected.
 
-`modules/arm_config.h` holds the link lengths, servo IDs and calibration. The
-lengths are placeholders: measure servo 5's axis to servo 4's axis
-(`ARM_UPPER_ARM_MM`) and servo 4's axis to the tool point with the wrist
-straight (`ARM_FOREARM_MM`). Then calibrate each joint:
+For horizontal hand pitch, `wrist_angle = -(shoulder_angle + elbow_angle)`.
+Elbow and wrist angles are relative to their preceding links, with positive
+meaning tips up. Servo 2 is commanded to `ARM_HAND_ROLL_DEG` (0°, raw input 0).
+Set `ARM_SPEED_DEG_S` in `Makefile` to choose the maximum commanded joint
+speed for IK and two-number direct-servo commands. It accepts whole numbers
+from 10 to 240 degrees/second; the user's current setting is 60. Lower values
+move more slowly. For example:
 
-1. Find the servo positions where the base faces forward, the upper arm points
-   straight up, and the forearm is in line with the upper arm. Set
-   `ARM_BASE_UNITS_FORWARD`, `ARM_SHOULDER_UNITS_VERTICAL` and
-   `ARM_ELBOW_UNITS_STRAIGHT` to them.
-2. Enter a target such as `100 0 100`. If a joint moves the wrong way, flip its
-   `_DIR` between `1` and `-1`.
-3. Narrow `_UNITS_MIN` / `_UNITS_MAX` for any joint that would hit the frame or
-   the table before reaching 0 or 1000.
+```sh
+make program DEMO=ik ARM_SPEED_DEG_S=20
+```
+
+For each servo, raw travel is multiplied by the largest absolute calibration
+slope crossed on that move. Dividing this angular budget by speed and rounding
+up gives its required duration. The largest required duration is shared by
+servos 2–6, which are queued and started together (minimum 1 ms). This bounds
+modeled angular speed even when a servo linearly interpolates raw units across
+different calibration slopes. Other joints can move more slowly so all arrive
+together. It is not constant Cartesian wrist speed. The terminal prints the
+calculated move time.
+
+Because the bus is TX-only, the first move of each servo budgets its full
+permitted raw range instead of assuming it starts at 500. The largest startup
+angular budget is 300° for servo 4 (its steepest segment is 0.3°/unit), so the
+first IK move takes 5 seconds at the current 60°/s setting. Actual motion can
+be slower. After waiting for a
+command to finish, firmware remembers its target position. Direct commands and
+IK share that position history, and changing c/p modes preserves it. A reset
+discards history. The 10 degrees/second minimum ensures the calibrated startup budget fits the
+protocol's 30000 ms maximum; invalid settings fail compilation rather than
+silently shortening a move. These are commanded speed estimates, not measured
+feedback: stalling, external repositioning or power loss can invalidate them.
+The separate `DEMO=arm` test still uses its `ARM_DURATION_MS` setting.
+
+The terminal waits the calculated duration before processing another command.
+Endpoint pitch/roll is calibrated. Different piecewise calibration slopes can
+still introduce small pitch deviations during raw-unit interpolation.
+The initial move, a move after manual calibration, and real servo tracking errors
+can still produce tilt. Wrist XYZ follows a curved path during joint interpolation;
+constant-height endpoints do not enforce constant height throughout travel.
+This is not table collision detection: wrist height, hand dimensions and roll
+still determine clearance.
+
+For calibration, `3 500` commands servo 3 to raw position 500 and `3 550`
+commands 550 (12.5 measured degrees apart). These two-number commands bypass IK and
+automatic leveling and move only the selected servo. IDs 3–6 use their configured
+`_UNITS_MIN/MAX`; IDs 1–2 currently allow 0–1000. Fractional IDs/positions,
+out-of-range values and nonfinite input are rejected before sending a command.
+
+`modules/arm_config.h` holds the link lengths, servo IDs and limits.
+`ARM_FOREARM_MM` is 95 mm, the team's confirmed servo 4-to-3 axis distance.
+`ARM_UPPER_ARM_MM` is the confirmed 100 mm servo 5-to-4 axis distance.
+With these values and current elbow limits, the radial
+reach is approximately 90.15–195 mm, further constrained by joint limits and
+leveling. `modules/arm_calibration.c` interpolates the team's measured position/
+angle pairs, preserving every reference point. Servo 5 is restricted to 140–840,
+servo 3 to 0–945. The elbow's aligned position is 483, not 500. Servo 5 and 4
+angles decrease as raw units increase. Servo 1 alone retains nominal speed
+calibration because it has not been measured. See [all measurements, coordinate
+definitions and best-fit lines](../context/servo-calibration.md). To refine
+calibration, update the measured tables and revalidate wrist XYZ at several
+targets; changing the reference-label macros alone does not change the tables.
 
 Optional build settings: `ARM_SERVO_ID`, `ARM_DURATION_MS`, and `ARM_UART` (an
 XMCLib channel or generated hardware alias). Keep the same settings on build,
@@ -175,10 +264,9 @@ the hand again; switching modes changes compiler defines. Generated board
 initialization still initializes every peripheral enabled in Device Configurator,
 including the hand PWM timers in the current configuration.
 
-TX alone cannot discover IDs or verify position. ID6 is the team's reported
-connection point; the upstream wrapper's mapping of 1–6 to gripper, wrist,
-outer elbow, inner elbow, shoulder and base remains unverified for this arm.
-First verify one ID physically before coordinating multiple servos.
+TX alone cannot discover IDs or verify actual position. The team's measured
+mapping is 2=roll, 3=wrist pitch, 4=elbow, 5=shoulder, 6=base; servo 1 is the
+gripper that will eventually be replaced with the robotic hand.
 
 # Troubleshooting
 
@@ -222,4 +310,9 @@ pulse widths, endpoints, gesture order and CCU4 shadow transfers, including a
 duration not divisible by 20 ms. Kinematics checks cover the X/Y/Z to polar
 conversion, the straight-up reference pose, an inverse/forward round trip across
 the workspace, reach and servo-range rejections, the elbow-down fallback and the
-reported angle ranges. Test sources are excluded from firmware discovery.
+reported angle ranges, wrist pitch cancellation and wrist-limit rejection.
+IK terminal tests cover both input modes, direct commands, invalid inputs and
+queue/start ordering, speed-dependent travel times, conservative startup moves,
+shared manual/IK position history, and millisecond rounding at multiple speeds;
+packet tests cover queued moves and broadcast start.
+Test sources are excluded from firmware discovery.
