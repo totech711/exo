@@ -1,3 +1,7 @@
+For live ADC output and automatic sensor-to-hand calibration, see
+[the calibration guide](../context/flex-calibration.md). Select `DEMO=flex-cal`
+in this directory's Makefile; `DEMO=flex` retains the previous angle demo.
+
 # XMC&trade; MCU: Empty application template
 
 This is a minimal starter application template for XMC&trade; MCU devices.

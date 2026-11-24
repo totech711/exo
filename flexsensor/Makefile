@@ -99,6 +99,23 @@ INCLUDES=
 # Add additional defines to the build process (without a leading -D).
 DEFINES=
 
+DEMO ?= flex-cal
+FLEX_SENSOR_ID ?= 2
+FLEX_ADC_GROUP ?= VADC_G0
+FLEX_ADC_CHANNEL ?= 0
+FLEX_ADC_RESULT ?= 0
+FLEX_SAMPLES ?= 16
+FLEX_REPORT_MS ?= 100
+
+ifeq ($(DEMO),flex-cal)
+DEFINES+=APP_FLEX_CALIBRATION FLEX_SENSOR_ID=$(FLEX_SENSOR_ID)
+DEFINES+=FLEX_ADC_GROUP=$(FLEX_ADC_GROUP) FLEX_ADC_CHANNEL=$(FLEX_ADC_CHANNEL) FLEX_ADC_RESULT=$(FLEX_ADC_RESULT)
+DEFINES+=FLEX_SAMPLES=$(FLEX_SAMPLES) FLEX_REPORT_MS=$(FLEX_REPORT_MS)
+SOURCES+=../library/calibration_terminal.c
+else ifneq ($(DEMO),flex)
+$(error DEMO must be flex or flex-cal)
+endif
+
 # Select softfp or hardfp floating point. Default is softfp.
 VFP_SELECT=
 
@@ -152,7 +169,7 @@ CY_APP_PATH=
 # the CY_GETLIBS_SHARED_PATH variable. The default location is one directory level
 # above the current app directory.
 # This is used with CY_GETLIBS_SHARED_NAME variable, which specifies the directory name.
-CY_GETLIBS_SHARED_PATH=../
+CY_GETLIBS_SHARED_PATH=../../
 
 # Directory name of the shared repo location.
 #

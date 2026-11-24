@@ -390,7 +390,7 @@
                         <Param id="external_event_select_type_3" value="GROUP_SR0"/>
                         <Param id="function_configuration_background_source_init_id" value="false"/>
                         <Param id="function_configuration_enable_gain_offset_calibration_id" value="true"/>
-                        <Param id="function_configuration_startup_calibration_id" value="false"/>
+                        <Param id="function_configuration_startup_calibration_id" value="true"/>
                         <Param id="general_settings_analog_clock_divider_id" value="5"/>
                         <Param id="general_settings_analog_reference_voltage_id" value="2"/>
                         <Param id="general_settings_arbiter_clock_divider_id" value="1"/>
@@ -456,7 +456,7 @@
                     <Block location="vadc[0].group[0]" locked="true"/>
                     <Parameters>
                         <Param id="group_arbitration_slot_enable_id_0" value="false"/>
-                        <Param id="group_arbitration_slot_enable_id_1" value="false"/>
+                        <Param id="group_arbitration_slot_enable_id_1" value="true"/>
                         <Param id="group_arbitration_slot_enable_id_2" value="false"/>
                         <Param id="group_channels_result_register_id_0" value="0"/>
                         <Param id="group_channels_result_register_id_1" value="1"/>
@@ -512,7 +512,7 @@
                         <Param id="group_request_sources_assigned_channel_id_4" value="false"/>
                         <Param id="group_request_sources_assigned_channel_id_5" value="false"/>
                         <Param id="group_request_sources_assigned_channel_id_6" value="false"/>
-                        <Param id="group_request_sources_assigned_channel_id_7" value="false"/>
+                        <Param id="group_request_sources_assigned_channel_id_7" value="true"/>
                         <Param id="group_request_sources_autoscan_enabled_id" value="false"/>
                         <Param id="group_request_sources_background_assigned_channel_id_0" value="false"/>
                         <Param id="group_request_sources_background_assigned_channel_id_1" value="false"/>
@@ -552,7 +552,7 @@
                         <Param id="group_request_sources_refill_id_6" value="false"/>
                         <Param id="group_request_sources_refill_id_7" value="false"/>
                         <Param id="group_request_sources_scan_external_trigger_id" value="false"/>
-                        <Param id="group_request_sources_scan_gating_functionality_id" value="BLOCK"/>
+                        <Param id="group_request_sources_scan_gating_functionality_id" value="IGNORE"/>
                         <Param id="group_request_sources_scan_request_interrupt_id" value="false"/>
                         <Param id="group_request_sources_scan_specific_result_id" value="16"/>
                         <Param id="group_request_sources_scan_timer_mode_id" value="false"/>
@@ -789,7 +789,7 @@
                         <Param id="group_channels_lower_boundary_id" value="XMC_VADC_CHANNEL_BOUNDARY_GROUP_BOUND0"/>
                         <Param id="group_channels_request_synchronized_conversion_id" value="false"/>
                         <Param id="group_channels_result_target_background_source_id" value="0"/>
-                        <Param id="group_channels_store_results_id" value="XMC_VADC_RESULT_ALIGN_LEFT"/>
+                        <Param id="group_channels_store_results_id" value="XMC_VADC_RESULT_ALIGN_RIGHT"/>
                         <Param id="group_channels_upper_boundary_id" value="XMC_VADC_CHANNEL_BOUNDARY_GROUP_BOUND0"/>
                         <Param id="inFlash" value="true"/>
                     </Parameters>

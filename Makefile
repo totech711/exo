@@ -105,6 +105,7 @@ IK_INPUT_MODE ?= cartesian
 # IK and direct-servo speed limit in whole degrees/second (10..240).
 ARM_SPEED_DEG_S ?= 60
 HAND_DURATION_MS ?= 5000
+HAND_CAL_FINGER ?= 2
 ARM_UART ?= XMC_UART1_CH0
 ARM_SERVO_ID ?= 2
 ARM_DURATION_MS ?= 4000
@@ -122,6 +123,8 @@ DEFINES+=ARM_POSITION_B=$(ARM_POSITION_B)
 endif
 else ifeq ($(DEMO),hand)
 DEFINES+=HAND_DURATION_MS=$(HAND_DURATION_MS)
+else ifeq ($(DEMO),hand-cal)
+DEFINES+=APP_HAND_CALIBRATION HAND_CAL_FINGER=$(HAND_CAL_FINGER)
 else ifeq ($(DEMO),rob)
 DEFINES+=APP_ROB_TEST XBEE_UART_HW=$(ROB_UART)
 else ifeq ($(DEMO),ik)
@@ -134,7 +137,7 @@ else
 $(error IK_INPUT_MODE must be cartesian or polar)
 endif
 else
-$(error DEMO must be hand, arm, rob, or ik)
+$(error DEMO must be hand, hand-cal, arm, rob, or ik)
 endif
 
 # Select softfp or hardfp floating point. Default is softfp.

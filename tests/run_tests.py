@@ -7,6 +7,19 @@ import tempfile
 root = Path(__file__).resolve().parents[1]
 compiler = shlex.split(os.environ.get("CC", "cc"))
 with tempfile.TemporaryDirectory(prefix="exo-servo-test-") as directory:
+    for name, define, sources in [
+        ("hand_calibration", "APP_HAND_CALIBRATION", ["modules/hand_calibration.c", "library/calibration_terminal.c"]),
+        ("flex_calibration", "APP_FLEX_CALIBRATION", ["flexsensor/flex_calibration.c"]),
+    ]:
+        executable = Path(directory) / name
+        subprocess.run(compiler + [
+            "-std=c99", "-Wall", "-Wextra", "-Werror",
+            "-I", str(root / "tests/stubs"), "-I", str(root), "-D" + define,
+            *[str(root / source) for source in sources],
+            str(root / f"tests/test_{name}.c"), "-o", str(executable),
+        ], check=True)
+        subprocess.run([str(executable)], check=True)
+
     executable = Path(directory) / "test_servo_bus"
     for position_a, position_b in [(500, 510), (510, 500), (501, 510)]:
         subprocess.run(compiler + [
