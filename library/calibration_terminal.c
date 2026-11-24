@@ -1,4 +1,4 @@
-#if defined(APP_HAND_CALIBRATION) || defined(APP_FLEX_CALIBRATION)
+#if defined(APP_HAND_CALIBRATION) || defined(APP_FLEX_CALIBRATION) || defined(APP_CALIBRATION_HAND)
 
 #include "calibration_terminal.h"
 #include "cybsp.h"
@@ -42,14 +42,17 @@ static char get_char(void)
     return (char)XMC_UART_CH_GetReceivedData(CALIBRATION_UART_HW);
 }
 
-bool calibration_read_line(char *line, size_t size)
+static bool read_line(char *line, size_t size, bool allow_empty)
 {
+    static bool after_cr;
     size_t length = 0;
     bool invalid = size == 0U;
     for (;;) {
         char c = get_char();
+        if (after_cr && c == '\n') { after_cr = false; continue; }
+        after_cr = c == '\r';
         if (c == '\r' || c == '\n') {
-            if (length == 0U && !invalid) { continue; }
+            if (length == 0U && !invalid && !allow_empty) { continue; }
             put_char('\n');
             if (size != 0U) { line[length] = '\0'; }
             return !invalid;
@@ -67,6 +70,16 @@ bool calibration_read_line(char *line, size_t size)
             invalid = true;
         }
     }
+}
+
+bool calibration_read_line(char *line, size_t size)
+{
+    return read_line(line, size, false);
+}
+
+bool calibration_read_line_allow_empty(char *line, size_t size)
+{
+    return read_line(line, size, true);
 }
 
 #endif

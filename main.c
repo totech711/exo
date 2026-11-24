@@ -43,6 +43,7 @@
 #include "modules/robot.h"
 #include "modules/ik.h"
 #include "modules/hand_calibration.h"
+#include "modules/calibration_hand.h"
 
 int main(void)
 {
@@ -54,7 +55,9 @@ int main(void)
         CY_ASSERT(0);
     }
 
-#if defined(APP_HAND_CALIBRATION)
+#if defined(APP_CALIBRATION_HAND)
+    calibration_hand_run();
+#elif defined(APP_HAND_CALIBRATION)
     hand_calibration_run();
 #elif defined(APP_ARM_TEST)
     arm_run();

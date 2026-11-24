@@ -1,5 +1,8 @@
 # Automatic flex sensor calibration
 
+For a sensor worn on your human finger with Enter-confirmed pose matching, use
+[human-hand calibration](human-hand-calibration.md) instead.
+
 Tape one flex sensor to the corresponding robot finger. The PC moves that finger
 through many PWM values and records the sensor's ADC reading at each position.
 Repeat for each physical sensor; do not reuse one sensor's curve for another.

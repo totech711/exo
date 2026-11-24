@@ -106,6 +106,8 @@ IK_INPUT_MODE ?= cartesian
 ARM_SPEED_DEG_S ?= 60
 HAND_DURATION_MS ?= 5000
 HAND_CAL_FINGER ?= 2
+HAND_CAL_STEP_US ?= 50
+HAND_CAL_BOTH_DIRECTIONS ?= 1
 ARM_UART ?= XMC_UART1_CH0
 ARM_SERVO_ID ?= 2
 ARM_DURATION_MS ?= 4000
@@ -125,6 +127,9 @@ else ifeq ($(DEMO),hand)
 DEFINES+=HAND_DURATION_MS=$(HAND_DURATION_MS)
 else ifeq ($(DEMO),hand-cal)
 DEFINES+=APP_HAND_CALIBRATION HAND_CAL_FINGER=$(HAND_CAL_FINGER)
+else ifeq ($(DEMO),calibration-hand)
+DEFINES+=APP_CALIBRATION_HAND HAND_CAL_FINGER=$(HAND_CAL_FINGER)
+DEFINES+=HAND_CAL_STEP_US=$(HAND_CAL_STEP_US) HAND_CAL_BOTH_DIRECTIONS=$(HAND_CAL_BOTH_DIRECTIONS)
 else ifeq ($(DEMO),rob)
 DEFINES+=APP_ROB_TEST XBEE_UART_HW=$(ROB_UART)
 else ifeq ($(DEMO),ik)
@@ -137,7 +142,7 @@ else
 $(error IK_INPUT_MODE must be cartesian or polar)
 endif
 else
-$(error DEMO must be hand, hand-cal, arm, rob, or ik)
+$(error DEMO must be hand, hand-cal, calibration-hand, arm, rob, or ik)
 endif
 
 # Select softfp or hardfp floating point. Default is softfp.

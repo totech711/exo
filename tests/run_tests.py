@@ -7,6 +7,18 @@ import tempfile
 root = Path(__file__).resolve().parents[1]
 compiler = shlex.split(os.environ.get("CC", "cc"))
 with tempfile.TemporaryDirectory(prefix="exo-servo-test-") as directory:
+    for finger, step, both in [(1, 100, 1), (2, 70, 1), (4, 50, 0)]:
+        executable = Path(directory) / "calibration_hand"
+        subprocess.run(compiler + [
+            "-std=c99", "-Wall", "-Wextra", "-Werror",
+            "-I", str(root / "tests/stubs"), "-I", str(root),
+            "-DAPP_CALIBRATION_HAND", f"-DHAND_CAL_FINGER={finger}",
+            f"-DHAND_CAL_STEP_US={step}", f"-DHAND_CAL_BOTH_DIRECTIONS={both}",
+            str(root / "modules/calibration_hand.c"), str(root / "library/calibration_terminal.c"),
+            str(root / "tests/test_calibration_hand.c"), "-o", str(executable),
+        ], check=True)
+        subprocess.run([str(executable)], check=True)
+
     for name, define, sources in [
         ("hand_calibration", "APP_HAND_CALIBRATION", ["modules/hand_calibration.c", "library/calibration_terminal.c"]),
         ("flex_calibration", "APP_FLEX_CALIBRATION", ["flexsensor/flex_calibration.c"]),

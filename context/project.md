@@ -360,6 +360,12 @@ method guarantees detection of every possible error.
 
 ## Flex-to-hand calibration
 
+For human-mounted sensors, see [human-hand-calibration.md](human-hand-calibration.md).
+Root `DEMO=calibration-hand` runs `modules/calibration_hand.c`; the PC script
+`scripts/calibrate-hand.py` uses separate Enter presses to move the robot and
+capture each human-matched ADC-to-pulse mapping. The flex board still uses
+`DEMO=flex-cal`.
+
 See [flex-calibration.md](flex-calibration.md) for automatic two-board calibration.
 The robot uses root `DEMO=hand-cal`; the sensor board uses `DEMO=flex-cal` in
 `flexsensor/Makefile`. `scripts/calibrate-flex.py` sweeps one finger through small
