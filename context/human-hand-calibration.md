@@ -51,6 +51,44 @@ terminals using them. No board-to-board connection is needed. This mode uses
 the PC terminal running the script, not VS Code's Debug Console and not a
 standalone serial terminal: the script reads both boards and writes the CSV.
 
+### Using the VS Code Run/Debug button
+
+The workspace now includes **Exo: Human hand calibration (PC)**. To add it to
+an existing Windows checkout, run from the repository folder, then open the
+generated `exo.local.code-workspace`:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup-windows.ps1 -SkipLibraries
+```
+
+On Mac, run `python3 scripts/setup-mac.py --skip-libraries`.
+Setup backs up the old local workspace. Install Microsoft's **Python** and
+**Python Debugger** VS Code extensions, use **Python: Select Interpreter** to
+choose your Python 3 installation, and install `pyserial` in that interpreter
+if it is not already installed. See [VS Code's Python debugging documentation](https://code.visualstudio.com/docs/python/debugging).
+Using a new Python terminal for the selected environment, run:
+
+```sh
+python -m pip install pyserial
+```
+
+1. Program and run the two boards with the firmware selections above. For the
+   robot, **Exo: Launch (JLink)** builds the root Makefile selection; F5 starts
+   debugging and pauses at `main`, and F5 again continues the MCU. Leave both
+   MCUs running without breakpoints.
+2. In **Run and Debug**, choose **Exo: Human hand calibration (PC)** from the
+   dropdown and click the green triangle or press F5.
+3. Enter the two serial ports, matching finger ID and a new CSV filename when
+   prompted. This launch starts the PC script; it does not flash either board.
+4. Click inside the **Terminal** panel and press Enter there to follow the
+   move/match/save prompts. The **Debug Console** does not accept these inputs.
+
+After programming the boards, use the PC launch for each new calibration run.
+Close other serial monitors using those ports first. If `serial` cannot be
+imported, `pyserial` was not installed in the interpreter selected by VS Code.
+
+### Using a shell command
+
 Install the dependency if not already installed, then run from the repo root:
 
 ```sh

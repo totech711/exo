@@ -46,6 +46,14 @@ Disable breakpoints when observing continuous servo movement.
 
 ## How the local paths work
 
+For Enter-guided flex calibration, the workspace also has
+**Exo: Human hand calibration (PC)**. It prompts for serial ports, finger ID and
+CSV filename, then runs the Python script in the integrated terminal. The two
+boards must already be programmed and running. See
+[human-hand calibration](human-hand-calibration.md#using-the-vs-code-rundebug-button)
+for setup and the distinction between the MCU and PC launch entries.
+
+
 The `.code-workspace` file is JSON. Its `folders` section loads the repository and
 shared libraries, `settings` supplies editor preferences, `tasks` defines the
 build, and `launch` defines the debugger session. Setup inserts the paths found

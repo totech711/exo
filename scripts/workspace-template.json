@@ -10,7 +10,7 @@
         "cortex-debug.JLinkGDBServerPath": "@JLINK@"
     },
     "extensions": {
-        "recommendations": ["marus25.cortex-debug", "infineonag.modustoolbox-for-vscode"]
+        "recommendations": ["marus25.cortex-debug", "infineonag.modustoolbox-for-vscode", "ms-python.python", "ms-python.debugpy"]
     },
     "tasks": {
         "version": "2.0.0",
@@ -61,6 +61,46 @@
                 "runToEntryPoint": "main",
                 "preLaunchTask": "Exo: Build",
                 "showDevDebugOutput": "none"
+            },
+            {
+                "name": "Exo: Human hand calibration (PC)",
+                "type": "debugpy",
+                "request": "launch",
+                "program": "${workspaceFolder:exo}/scripts/calibrate-hand.py",
+                "cwd": "${workspaceFolder:exo}",
+                "console": "integratedTerminal",
+                "justMyCode": true,
+                "args": [
+                    "--hand-port", "${input:calibrationHandPort}",
+                    "--flex-port", "${input:calibrationFlexPort}",
+                    "--finger", "${input:calibrationFinger}",
+                    "--output", "${input:calibrationOutput}"
+                ]
+            }
+        ],
+        "inputs": [
+            {
+                "id": "calibrationHandPort",
+                "type": "promptString",
+                "description": "Robot board serial port (COM5 on Windows or /dev/cu... on Mac)"
+            },
+            {
+                "id": "calibrationFlexPort",
+                "type": "promptString",
+                "description": "Flex board serial port (must differ from the robot port)"
+            },
+            {
+                "id": "calibrationFinger",
+                "type": "pickString",
+                "description": "Finger ID (must match HAND_CAL_FINGER and FLEX_SENSOR_ID)",
+                "options": ["1", "2", "3", "4", "5"],
+                "default": "2"
+            },
+            {
+                "id": "calibrationOutput",
+                "type": "promptString",
+                "description": "New CSV filename, relative to the repo root; existing files are never overwritten",
+                "default": "context/human-calibration.csv"
             }
         ]
     }
