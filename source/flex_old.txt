@@ -39,12 +39,19 @@
 #include "XMC4700.h"
 #include "cybsp.h"
 #include "cy_utils.h"
+#include "cycfg_peripherals.h"
 
 
 #include "xmc_uart.h"
+#include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include "flex.h"
+
+#define NUM_FLEX 5
+#define ADC_POLL_LIMIT 100000u 
+#define LOOP_DELAY 1000000u
 
 // The ADC counts and the corresponding angle
 typedef struct { uint16_t count; uint8_t angle; } flex_point_t;
