@@ -41,10 +41,16 @@
 #include "cybsp.h"
 #include "cy_utils.h"
 #include "pixy.h"
+#include "pixy_packet.h"
 #include "flex.h"
 
-// Printf support: port printf() to CYBSP_DEBUG_UART (from "Adding Printf Capability
-// to your XMC Application"). Needs -u _printf_float in LDFLAGS for %f to work.
+// 1 = Pixy test loop (prints to debug UART serial monitor), 0 = normal flex/XBee loop
+#define PIXY_TEST 0 s
+
+// Which signatures to request in test mode: PIXY_SIGMAP_ALL = signatures 1-7,
+// or pick some, e.g. (PIXY_SIG(1) | PIXY_SIG(4))
+#define PIXY_TEST_SIGMAP PIXY_SIGMAP_ALL
+
 int _write(int file, char *ptr, int len)
 {
    (void)file;
@@ -59,17 +65,72 @@ int _write(int file, char *ptr, int len)
 
 static void delay_ms(uint32_t ms)
 {
-    for (volatile uint32_t i = 0; i < ms * 20000U; i++);
+    for (volatile uint32_t i = 0; i < ms * 20000; i++);
 }
 
-static void print_cam(char name, int r, const pixy_block_t *b)
+#if PIXY_TEST
+
+static const char *pixy_err_str(int8_t s)
 {
-    if (r == 1)      printf("%c: x=%3u y=%3u", name, b->x, b->y);
-    else if (r == 0) printf("%c: no object  ", name);
-    else if (r == 2) printf("%c: busy       ", name);
-    else             printf("%c: err %-4d   ", name, r);
+    switch (s) {
+        case PIXY_ERR_BUSY:     return "busy (stale)";
+        case PIXY_ERR_NO_SYNC:  return "no sync";
+        case PIXY_ERR_TOO_BIG:  return "too big";
+        case PIXY_ERR_CHECKSUM: return "checksum";
+        case PIXY_ERR_PIXY:     return "pixy error";
+        case PIXY_ERR_BAD_TYPE: return "bad type";
+        case PIXY_ERR_PARTIAL:  return "partial";
+        default:                return "?";
+    }
 }
 
+static void print_frame(char name, const pixy_cam_frame_t *f)
+{
+    printf("cam %c: %u obj", name, f->count);
+    if (f->status != 0) printf("  [%s]", pixy_err_str(f->status));
+    printf("\n");
+
+    for (int k = 0; k < f->count; k++) {
+        const pixy_block_t *b = &f->blocks[k];
+        printf("  S%u  x=%3u y=%3u w=%3u h=%3u id=%3u age=%3u\n",
+               b->sig, b->x, b->y, b->w, b->h, b->index, b->age);
+    }
+}
+
+static void print_packet(const uint8_t *buf, size_t len)
+{
+    printf("PKT (%u B):", (unsigned)len);
+    for (size_t i = 0; i < len; i++) printf(" %02X", buf[i]);
+    printf("\n\n");
+}
+
+int main(void)
+{
+    cy_rslt_t result = cybsp_init();
+    if (result != CY_RSLT_SUCCESS) CY_ASSERT(0);
+
+    static pixy_cam_frame_t frames[PIXY_NUM_CAMS];
+    static uint8_t pkt[PIXY_PACKET_MAX];
+    uint8_t seq = 0;
+
+    printf("\nPixy test: sigmap=0x%02X, max %u objects/cam\n\n", PIXY_TEST_SIGMAP, PIXY_MAX_BLOCKS);
+
+    for (;;)
+    {
+        for (uint8_t c = 0; c < PIXY_NUM_CAMS; c++)
+            pixy_frame_update(c, PIXY_TEST_SIGMAP, &frames[c]);
+
+        for (uint8_t c = 0; c < PIXY_NUM_CAMS; c++)
+            print_frame('A' + c, &frames[c]);
+
+        size_t len = pixy_packet_pack(seq++, frames, pkt, sizeof(pkt));
+        print_packet(pkt, len);
+
+        delay_ms(1000);
+    }
+}
+
+#else
 
 int main(void)
 {
@@ -78,39 +139,23 @@ int main(void)
     if (result != CY_RSLT_SUCCESS) CY_ASSERT(0);
 
     // Initialize Pixy cams
-    // pixy_block_t marker[PIXY_NUM_CAMS];
-    // int r[PIXY_NUM_CAMS];
+    pixy_cam_frame_t frames[PIXY_NUM_CAMS];   // latest objects per camera
+    static uint8_t pkt[PIXY_PACKET_MAX];      // packed packet buffer
+    uint8_t seq = 0;
 
-    // Initialize adc for flex sensors
-    XMC_VADC_GLOBAL_StartupCalibration(vadc_0_HW);
-    XMC_VADC_SCAN_CONFIG_t scan_cfg = {0};
-    XMC_VADC_GROUP_ScanInit(VADC_G0, &scan_cfg);
-    XMC_VADC_GROUP_ScanAddChannelToSequence(VADC_G0, 0);
-    float finger_degrees[5];
-
-    uint16_t data_in;
-    uint16_t data_out;
 
     const uint32_t RX_FLAGS = XMC_UART_CH_STATUS_FLAG_RECEIVE_INDICATION | XMC_UART_CH_STATUS_FLAG_ALTERNATIVE_RECEIVE_INDICATION;
     for (;;)
     {
-
-        int flex_data = readflexsensors(finger_degrees);
-
         // Get camera data
-        // for (uint8_t c = 0; c < PIXY_NUM_CAMS; c++)
-        //     r[c] = pixy_get_marker(c, &marker[c]);
-
-        // while((XMC_UART_CH_GetStatusFlag(XBEE_UART_HW) & RX_FLAGS) == 0){}
-
-        // XMC_UART_CH_ClearStatusFlag(XBEE_UART_HW, RX_FLAGS);
-
-        // data_out = flex_data;
-
-        // XMC_UART_CH_Transmit(XBEE_UART_HW, data_out);
+        for (uint8_t c = 0; c < PIXY_NUM_CAMS; c++)
+            pixy_frame_update(c, PIXY_SIGMAP_ALL, &frames[c]);
+        size_t pkt_len = pixy_packet_pack(seq++, frames, pkt, sizeof(pkt));
 
         delay_ms(100);
     }
 }
+
+#endif /* PIXY_TEST */
 
 /* [] END OF FILE */
