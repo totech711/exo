@@ -107,6 +107,12 @@ class CaptureTests(unittest.TestCase):
         with self.assertRaises(TimeoutError):
             capture.read_matching(Port("hand"), lambda _: True, timeout=0.001)
 
+    def test_timeout_identifies_stage_and_received_output(self):
+        port = Port("hand")
+        port.buffer.extend(b"unexpected firmware output\n")
+        with self.assertRaisesRegex(TimeoutError, "Robot COM8 handshake.*unexpected firmware output"):
+            capture.read_matching(port, lambda _: False, timeout=0.001, context="Robot COM8 handshake")
+
 
 if __name__ == "__main__":
     unittest.main()

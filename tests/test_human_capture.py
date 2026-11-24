@@ -96,6 +96,17 @@ class HumanTests(unittest.TestCase):
             human.record_matches(hand, flex, self.args(), writer, output)
         self.assertEqual(hand.commands, [b"?\r"])
 
+    def test_wrong_firmware_and_swapped_ports_are_identified(self):
+        for response, message in [
+            ("READY,hand-cal\n", "automatic hand-cal"),
+            ("Arm inverse kinematics (servos 6 base)\n", "ik firmware"),
+            ("RAW,0,2,2000,2000,2000,2000,16\n", "COM ports are swapped"),
+        ]:
+            port = Port("hand")
+            port.buffer.extend(response.encode())
+            with self.assertRaisesRegex(RuntimeError, message):
+                human.hand_response(port, lambda _: False, "handshake")
+
 
 if __name__ == "__main__":
     unittest.main()

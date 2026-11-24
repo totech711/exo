@@ -23,9 +23,10 @@ def sweep_points(start, end, step):
     return points + [end]
 
 
-def read_matching(port, predicate, timeout=5.0):
+def read_matching(port, predicate, timeout=5.0, context="Serial response"):
     deadline = time.monotonic() + timeout
     pending = bytearray()
+    recent = []
     while time.monotonic() < deadline:
         chunk = port.read(1)
         if not chunk:
@@ -33,6 +34,9 @@ def read_matching(port, predicate, timeout=5.0):
         if chunk == b"\n":
             line = pending.decode("ascii", errors="replace").strip()
             pending.clear()
+            if line:
+                recent.append(line[:160])
+                recent = recent[-3:]
             if line.startswith("ERROR,") or "rejected:" in line:
                 raise RuntimeError(line)
             if predicate(line):
@@ -41,13 +45,18 @@ def read_matching(port, predicate, timeout=5.0):
             pending.extend(chunk)
             if len(pending) > 512:
                 raise RuntimeError("Invalid serial data; check firmware and baud rate")
-    raise TimeoutError("No expected response; check board, serial port, firmware and Continue/F5")
+    if pending:
+        recent.append(pending.decode("ascii", errors="replace")[:160])
+    received = repr(recent) if recent else "no serial data"
+    raise TimeoutError(f"{context}: no expected response; received {received}. "
+                       "Check board, serial port, firmware and Continue/F5")
 
 
 def fresh_sample(port, sensor_id):
     port.write(b"s")
     port.flush()
-    line = read_matching(port, lambda text: text.startswith("SAMPLE,"))
+    line = read_matching(port, lambda text: text.startswith("SAMPLE,"),
+                         context=f"Flex board ({getattr(port, 'port', 'flex UART')}), fresh ADC sample")
     parts = line.split(",")
     if len(parts) != 8:
         raise RuntimeError(f"Malformed sample: {line}")

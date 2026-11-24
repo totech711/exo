@@ -31,8 +31,22 @@ def send(hand, command):
     hand.flush()
 
 
+def hand_response(hand, predicate, stage):
+    def check(line):
+        if line.startswith(("RAW,", "SAMPLE,", "Flex calibration:")):
+            raise RuntimeError("Robot port is receiving flex sensor output; check whether the COM ports are swapped")
+        if line == "READY,hand-cal" or line.startswith("Hand calibration:"):
+            raise RuntimeError("Robot runs automatic hand-cal firmware. Flash root DEMO=calibration-hand for human matching")
+        if line.startswith("Arm inverse kinematics"):
+            raise RuntimeError("Robot runs ik firmware. Flash root DEMO=calibration-hand for human matching")
+        return predicate(line)
+
+    return capture.read_matching(hand, check,
+        context=f"Robot board ({getattr(hand, 'port', 'hand UART')}), {stage}")
+
+
 def read_pose(hand, kind, point, finger):
-    line = capture.read_matching(hand, lambda text: text.startswith(kind + ","))
+    line = hand_response(hand, lambda text: text.startswith(kind + ","), f"{kind} for point {point}")
     parts = line.split(",")
     if len(parts) != 5:
         raise RuntimeError(f"Invalid pose response: {line}")
@@ -48,8 +62,9 @@ def read_pose(hand, kind, point, finger):
 def record_matches(hand, flex, args, writer, output):
     hand.reset_input_buffer()
     flex.reset_input_buffer()
+    print(f"Checking robot firmware on {args.hand_port} (requires DEMO=calibration-hand)...", flush=True)
     send(hand, "?")
-    line = capture.read_matching(hand, lambda text: text.startswith("READY,human-cal,"))
+    line = hand_response(hand, lambda text: text.startswith("READY,human-cal,"), "human calibration handshake")
     match = re.fullmatch(r"READY,human-cal,finger=(\d+),step_us=(\d+),points=(\d+)", line)
     if not match:
         raise RuntimeError(f"Invalid handshake: {line}")
@@ -59,9 +74,10 @@ def record_matches(hand, flex, args, writer, output):
                            "Change HAND_CAL_FINGER in Makefile and rebuild.")
     if not 1 <= step <= 100 or not 2 <= total <= 3002:
         raise RuntimeError(f"Invalid sweep settings: {line}")
+    print(f"Robot responded. Checking flex ADC on {args.flex_port} (requires DEMO=flex-cal)...", flush=True)
     last_sequence = capture.fresh_sample(flex, args.finger)[0]
     send(hand, "begin")
-    capture.read_matching(hand, lambda text: text == "BEGIN,human-cal")
+    hand_response(hand, lambda text: text == "BEGIN,human-cal", "begin session")
     print(f"Finger {finger}: {total} positions, {step} us steps. Sensor belongs on your human finger.")
     print("First Enter moves the robot; next Enter records your matched pose. q stops.")
     for point in range(total):
@@ -94,9 +110,9 @@ def record_matches(hand, flex, args, writer, output):
         writer.writerow(row)
         output.flush()
         send(hand, f"saved {point}")
-        capture.read_matching(hand, lambda text: text == f"SAVED,{point}")
+        hand_response(hand, lambda text: text == f"SAVED,{point}", f"saved point {point}")
         print(f"Saved point {point + 1}: ADC {mean:.2f} -> {pulse} us. Robot stays here until Enter.")
-    capture.read_matching(hand, lambda text: text == "DONE,human-cal")
+    hand_response(hand, lambda text: text == "DONE,human-cal", "session completion")
 
 
 def parse_args(argv=None):
