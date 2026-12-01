@@ -6,7 +6,8 @@
     "settings": {
         "C_Cpp.intelliSenseEngine": "disabled",
         "clangd.detectExtensionConflicts": false,
-        "clangd.path": "/opt/local/bin/clangd"
+        "clangd.path": "/opt/local/bin/clangd",
+        "modusToolbox-ai.suppressStartupChecks": true
     },
     "extensions": {
         "recommendations": [

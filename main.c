@@ -40,8 +40,25 @@
 #include "cy_utils.h"
 #include "modules/hand.h"
 #include "modules/arm.h"
-#include "modules/robot.h"
 #include "modules/ik.h"
+#include "modules/xbee.h"
+
+static void follow_run(void)
+{   
+
+    // Start receiving, the UART interrupt will handle the packets
+    xbee_rx_init();
+
+    // Control Loop (do not move the hand until a new packet is fully validated)
+    for (;;)
+    {   
+        if (rec_tar_byte(&rx_buffer, &rx_target, &rx_state)) {
+            if(xbee_get_target(&rx_target)){
+                rob_arm_run(rx_target);
+            }
+        }
+    }
+}
 
 int main(void)
 {
@@ -53,10 +70,10 @@ int main(void)
         CY_ASSERT(0);
     }
 
+    follow_run();
+
 #if defined(APP_ARM_TEST)
     arm_run();
-#elif defined(APP_ROB_TEST)
-    rob_run();
 #elif defined(APP_IK_TEST)
     ik_run();
 #else

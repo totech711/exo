@@ -15,6 +15,7 @@ typedef struct { float r; float theta; float phi; } kin_polar_t;
 typedef struct { float angle[KIN_JOINTS]; } kin_joints_t;
 
 /* Servo positions, 0..1000. */
+// Angles are mapped to servo positions
 typedef struct { uint16_t value[KIN_JOINTS]; } kin_units_t;
 
 /* Wrist pitch relative to the forearm (positive tips the hand upward). */
@@ -22,12 +23,21 @@ typedef struct { float angle; uint16_t units; } kin_wrist_t;
 
 /* Forward/backward are relative to the base's current forward direction. */
 typedef enum { KIN_HAND_FORWARD, KIN_HAND_BACKWARD } kin_hand_orientation_t;
+
+// includes
+// 1. wrist rotation along forearm
+// 2. Roll Units?
+// 3. Is the hand pointing in the positive base direction or negative
 typedef struct {
     kin_wrist_t wrist;
     uint16_t roll_units;
     kin_hand_orientation_t orientation;
 } kin_hand_t;
 
+// includes
+// min distance from shoulder to wrist
+// max distance from shoulder to wrist
+// min and max angles for the Base/Shoulder/Elbow Joints
 typedef struct {
     float r_min;
     float r_max;
@@ -35,6 +45,7 @@ typedef struct {
     float angle_max[KIN_JOINTS];
 } kin_limits_t;
 
+// 
 typedef enum {
     KIN_OK,
     KIN_TOO_FAR,

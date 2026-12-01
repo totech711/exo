@@ -68,16 +68,33 @@ static void print_tenths(float value)
 static float to_deg(float radians) { return radians * (180.0f / 3.14159265f); }
 static float to_rad(float degrees) { return degrees * (3.14159265f / 180.0f); }
 
+// move_duration determines how long it takes for each servo to get to the position 
+// calculate how much time a servo needs to move from its current position
+// to the target position without exceeding the configured angular speed limit
 static uint16_t move_duration(uint8_t id, uint16_t target)
-{
+{   
+    // desired and target position in servo units
     uint16_t from, to;
+
+    // angular travel distance
     float distance;
+
+    // if the starting and ending positions for the servo id is invalid
     if (!arm_servo_units_limits(id, &from, &to)) { return 0U; }
-    /* Unknown starting pose: budget the entire permitted raw range. */
+
+    // if you know the current position assign the starting and ending position
     if (position_known[id]) { from = last_position[id]; to = target; }
+
+    // get the distance
     if (!arm_servo_speed_distance(id, from, to, &distance)) { return 0U; }
+
+    // find time by dividing angular distance by the angular speed
     float duration = ceilf(distance * 1000.0f / ARM_SPEED_DEG_S);
+
+    // if duration too long reject it
     if (!isfinite(duration) || duration > 30000.0f) { return 0U; }
+
+    // return the time duration
     return duration < 1.0f ? 1U : (uint16_t)duration;
 }
 
@@ -209,7 +226,8 @@ static void print_help(bool polar_mode)
 }
 
 static void move_to(kin_polar_t target)
-{
+{   
+    // Just display -> ignore
     float x, y, z;
     kin_polar_to_cartesian(target, &x, &y, &z);
 
@@ -227,11 +245,22 @@ static void move_to(kin_polar_t target)
     print_tenths(to_deg(target.phi));
     print("\n");
 
+    // Joint angles 
     kin_joints_t joints;
+
+    // Joint servo units
     kin_units_t units;
+
+    // Roll, pitch, and hand orientation
     kin_hand_t hand;
+
+    // if hand orientation unknown default to forward orientation
     kin_hand_orientation_t preferred = hand_orientation_known ? hand_orientation : KIN_HAND_FORWARD;
+
+    // Find the joint angles, servo units, hand (roll, pitch, orientation)
     kin_status_t status = kin_solve_level_preferred(target, preferred, &joints, &units, &hand);
+
+    // No need for print -> just don't instruct the machine
     if (status != KIN_OK) {
         print("rejected: %s\n", kin_status_text(status));
         if (status == KIN_TOO_FAR || status == KIN_TOO_CLOSE) {
@@ -244,6 +273,7 @@ static void move_to(kin_polar_t target)
         }
         return;
     }
+
 
     print("joints base ");
     print_tenths(to_deg(joints.angle[KIN_BASE]));
@@ -258,9 +288,14 @@ static void move_to(kin_polar_t target)
     print("hand orientation: %s (palm down)%s\n",
           hand.orientation == KIN_HAND_BACKWARD ? "backward" : "forward",
           hand_orientation_known && hand.orientation != hand_orientation ? "; switching orientation" : "");
+
+    
     const uint8_t ids[] = {ARM_BASE_ID, ARM_SHOULDER_ID, ARM_ELBOW_ID, ARM_WRIST_ID, ARM_ROLL_ID};
     const uint16_t targets[] = {units.value[KIN_BASE], units.value[KIN_SHOULDER], units.value[KIN_ELBOW], hand.wrist.units, hand.roll_units};
     uint16_t duration = 1U;
+
+    // Check that movements for all 5 servos can be made withing 30000 ms
+    // duration is the longest servo time needed
     for (unsigned joint = 0; joint < 5U; ++joint) {
         uint16_t needed = move_duration(ids[joint], targets[joint]);
         if (needed == 0U) {
@@ -269,13 +304,19 @@ static void move_to(kin_polar_t target)
         }
         if (needed > duration) { duration = needed; }
     }
+
     print("move time %u ms at up to %u deg/s\n", duration, (unsigned)ARM_SPEED_DEG_S);
+
+    // queue all 5 servos 
     for (unsigned joint = 0; joint < 5U; ++joint) {
         if (!servo_move_wait(ARM_UART_HW, ids[joint], targets[joint], duration)) {
             print("servo %u queue failed; motion not started\n", ids[joint]);
             return;
         }
     }
+
+    // start moving the five servos
+    // only move if you know the starting position of all the servos
     if (!servo_start_queued(ARM_UART_HW)) {
         for (unsigned joint = 0; joint < 5U; ++joint) { position_known[ids[joint]] = false; }
         hand_orientation_known = false;
@@ -294,11 +335,14 @@ static void move_to(kin_polar_t target)
     hand_orientation_known = true;
 }
 
+
 void ik_run(void)
-{
+{   
     bool polar_mode = ARM_IK_INPUT_POLAR != 0;
     hand_orientation_known = false;
     for (unsigned id = 1U; id <= 6U; ++id) { position_known[id] = false; }
+
+    // Torque enable all the joint servos
     for (int joint = 0; joint < KIN_JOINTS; ++joint) {
         if (!servo_set_torque(ARM_UART_HW, servo_ids[joint], true)) {
             CY_ASSERT(0);
@@ -306,6 +350,8 @@ void ik_run(void)
         }
         XMC_Delay(10U);
     }
+
+    // Enable the servos for the pitch and roll
     if (!servo_set_torque(ARM_UART_HW, ARM_WRIST_ID, true) ||
         !servo_set_torque(ARM_UART_HW, ARM_ROLL_ID, true)) {
         CY_ASSERT(0);
@@ -356,6 +402,42 @@ void ik_run(void)
             }
         }
     }
+}
+
+
+void rob_arm_run(kin_polar_t target)
+{   
+
+    bool polar_mode = ARM_IK_INPUT_POLAR != 0;
+    hand_orientation_known = false;
+    for (unsigned id = 1U; id <= 6U; ++id) { position_known[id] = false; }
+
+    // Torque enable all the joint servos
+    for (int joint = 0; joint < KIN_JOINTS; ++joint) {
+        if (!servo_set_torque(ARM_UART_HW, servo_ids[joint], true)) {
+            CY_ASSERT(0);
+            return;
+        }
+        XMC_Delay(10U);
+    }
+
+    // Enable the servos for the pitch and roll
+    if (!servo_set_torque(ARM_UART_HW, ARM_WRIST_ID, true) ||
+        !servo_set_torque(ARM_UART_HW, ARM_ROLL_ID, true)) {
+        CY_ASSERT(0);
+        return;
+    }
+
+    print_help(polar_mode);
+    print("Servos 2..6 move on the first valid target; startup pose is not measured\n");
+
+    if(polar_mode){
+        target target_feed = { target[0], to_rad(target[1]), to_rad(target[2]) };
+        move_to(target_feed);
+    } else {
+        move_to(kin_cartesian_to_polar(target[0], target[1], target[2]));
+    }
+
 }
 
 #endif

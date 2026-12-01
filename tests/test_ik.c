@@ -111,6 +111,11 @@ bool servo_move(XMC_USIC_CH_t *uart, uint8_t id, uint16_t position, uint16_t dur
     return true;
 }
 
+// uart is the chanel connected to servo bus
+// id is the id of the servo being commanded
+// position is the target position in servo units
+// duration is the time needed to complete the movement in ms
+// This prepares the servo to execute the movements but does not actually start the movement
 bool servo_move_wait(XMC_USIC_CH_t *uart, uint8_t id, uint16_t position, uint16_t duration)
 {
     static const uint8_t ids[] = {6U, 5U, 4U, 3U, 2U};
@@ -128,6 +133,7 @@ bool servo_move_wait(XMC_USIC_CH_t *uart, uint8_t id, uint16_t position, uint16_
     return true;
 }
 
+// only need to call this once after queueing all the servos.
 bool servo_start_queued(XMC_USIC_CH_t *uart)
 {
     assert(uart == &test_uart);

@@ -110,7 +110,6 @@ ARM_SERVO_ID ?= 2
 ARM_DURATION_MS ?= 4000
 ARM_POSITION_A ?= 0
 ARM_POSITION_B ?= 1000
-ROB_UART ?= XMC_UART0_CH0
 
 ifeq ($(DEMO),arm)
 DEFINES+=APP_ARM_TEST ARM_UART_HW=$(ARM_UART) ARM_SERVO_ID=$(ARM_SERVO_ID) ARM_DURATION_MS=$(ARM_DURATION_MS)
@@ -122,8 +121,6 @@ DEFINES+=ARM_POSITION_B=$(ARM_POSITION_B)
 endif
 else ifeq ($(DEMO),hand)
 DEFINES+=HAND_DURATION_MS=$(HAND_DURATION_MS)
-else ifeq ($(DEMO),rob)
-DEFINES+=APP_ROB_TEST XBEE_UART_HW=$(ROB_UART)
 else ifeq ($(DEMO),ik)
 DEFINES+=APP_IK_TEST ARM_UART_HW=$(ARM_UART) ARM_SPEED_DEG_S=$(ARM_SPEED_DEG_S)
 ifeq ($(IK_INPUT_MODE),polar)
@@ -134,7 +131,7 @@ else
 $(error IK_INPUT_MODE must be cartesian or polar)
 endif
 else
-$(error DEMO must be hand, arm, rob, or ik)
+$(error DEMO must be hand, arm, or ik)
 endif
 
 # Select softfp or hardfp floating point. Default is softfp.

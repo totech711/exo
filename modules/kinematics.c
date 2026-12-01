@@ -20,6 +20,11 @@ static float clamp_unit(float value)
     return value;
 }
 
+
+// horizontal: horizontal distance from the base axis
+// r: straight line distance from shoulder to target
+// theta: horizontal rotation angle (azimuth)
+// phi: elevation angle of the target
 kin_polar_t kin_cartesian_to_polar(float x, float y, float z)
 {
     float horizontal = sqrtf(x * x + y * y);
@@ -51,35 +56,65 @@ kin_status_t kin_joints_to_units(const kin_joints_t *joints, kin_units_t *units)
     return KIN_OK;
 }
 
+// Takes in the target coordinates in polar form as the input
+// updates the joint angles, joint angle (servo units), the wrist rotation and hand orientation
 static kin_status_t solve(kin_polar_t target, kin_joints_t *joints,
                            kin_units_t *units, kin_wrist_t *wrist, float hand_pitch)
 {
+    // shoulder to elbow
     const float upper = ARM_UPPER_ARM_MM;
+
+    // elbow to wrist
     const float fore = ARM_FOREARM_MM;
 
+    // check that the motion range is reasonable
     if (target.r > upper + fore) { return KIN_TOO_FAR; }
     if (target.r < kin_limits().r_min || target.r <= 0.0f) { return KIN_TOO_CLOSE; }
 
+    // elbow defines 0 deg as a straight arm
+    // This finds how much the elbow has to bend to reach target position
     float bend = KIN_PI - acosf(clamp_unit(
         (upper * upper + fore * fore - target.r * target.r) / (2.0f * upper * fore)));
+
+    // offset is the angle between the upper arm and the line from shoulder to target
+    // KEY: This is not the shoulder angle. Should angle is the elevation angle (phi) + the offset
     float offset = acosf(clamp_unit(
         (upper * upper + target.r * target.r - fore * fore) / (2.0f * upper * target.r)));
-
+    
+    // status is good
     kin_status_t first_status = KIN_OK;
+
+    // 0: Base faces towards target
+    // 1: Base faces away from the target -> arm reaches backward
     for (int reversed = 0; reversed < 2; ++reversed) {
         /* Turning the base by pi and reflecting elevation about pi/2
            preserves XYZ while allowing the arm to reach behind the base. */
+
+        // When reversed = 0: theta_base = theta_targ
+        // When reversed = 1: theta_base = theta_targ + 180
         float base = reversed ? remainderf(target.theta + KIN_PI, 2.0f * KIN_PI) : target.theta;
+
+        // Reversing the base direction means reflecting the elevation angle
         float elevation = reversed ? KIN_PI - target.phi : target.phi;
+
+        // sign = 1: elbow up
+        // sign = -1: elbow down
         for (int sign = 1; sign >= -1; sign -= 2) {
             kin_joints_t candidate = { .angle = {
                 [KIN_BASE] = base,
                 [KIN_SHOULDER] = elevation + (float)sign * offset,
                 [KIN_ELBOW] = -(float)sign * bend
             } };
+
+            // candidate has the joint angles in radians 
+
+            // kin_joints_to_units converts the angles to servo position units
+            // kin_joints_to_units checks if the angles are in the servo limits
             kin_units_t candidate_units;
             kin_status_t status = kin_joints_to_units(&candidate, &candidate_units);
             kin_wrist_t candidate_wrist = {0};
+
+            
             if (status == KIN_OK && wrist != NULL) {
                 candidate_wrist.angle = hand_pitch - (candidate.angle[KIN_SHOULDER] + candidate.angle[KIN_ELBOW]);
                 if (!arm_servo_position(ARM_WRIST_ID, to_deg(candidate_wrist.angle), &candidate_wrist.units)) {
@@ -93,6 +128,11 @@ static kin_status_t solve(kin_polar_t target, kin_joints_t *joints,
                 return KIN_OK;
             }
             if (reversed == 0 && sign == 1) { first_status = status; }
+
+            // Output
+            // joint angles
+            // joint units
+            // wrist
         }
     }
     return first_status;
@@ -109,22 +149,46 @@ kin_status_t kin_solve_level(kin_polar_t target, kin_joints_t *joints,
     return solve(target, joints, units, wrist, 0.0f);
 }
 
+// target is the xyz target position of the wrist servo
+// preferred (the palm down and pointing in the direction of the base or down and pointing in the direction opposite to the base)
+// joints give the angles for BASE, SHOULDER, ELBOW
+// units is joints in servo units 
+// hand gives wrist angle, the units of rotation and the orientation of the hand with respect to the base
 kin_status_t kin_solve_level_preferred(kin_polar_t target, kin_hand_orientation_t preferred,
                                        kin_joints_t *joints, kin_units_t *units, kin_hand_t *hand)
-{
+{   
+
+    // Initially OK
     kin_status_t first_status = KIN_OK;
+
+    // Two attemps
     for (unsigned attempt = 0; attempt < 2U; ++attempt) {
+
+        // if preferred hand orientation fails after 1st attempt use the opposite of preferred
         kin_hand_orientation_t orientation = attempt == 0U ? preferred :
             (preferred == KIN_HAND_FORWARD ? KIN_HAND_BACKWARD : KIN_HAND_FORWARD);
+
+        // pitch is hand orientation with respect to the base's current forward direction
+        // if backwards it will be pointing towards the base itself
+        // if KIN_HAND_FORWARD it points in the same direction as the base
         float pitch = orientation == KIN_HAND_BACKWARD ? KIN_PI : 0.0f;
+
+        // roll here is the rotation of the hand wrt to the axis from wrist to the fingertips
         float roll = orientation == KIN_HAND_BACKWARD ? ARM_HAND_BACKWARD_ROLL_DEG : ARM_HAND_FORWARD_ROLL_DEG;
+
         kin_joints_t candidate;
         kin_units_t candidate_units;
         kin_hand_t candidate_hand = {.orientation = orientation};
+
+        // Find the joint angles, servo units, and wrist struct
         kin_status_t status = solve(target, &candidate, &candidate_units, &candidate_hand.wrist, pitch);
+
+        // check if the roll is a valid angle and check if the solved angles for the joints are valid
         if (status == KIN_OK && !arm_servo_position(ARM_ROLL_ID, roll, &candidate_hand.roll_units)) {
             status = KIN_ROLL_LIMIT;
         }
+
+        // Update everything and return
         if (status == KIN_OK) {
             *joints = candidate;
             *units = candidate_units;
