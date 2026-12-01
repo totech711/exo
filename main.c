@@ -43,6 +43,7 @@
 #include "pixy.h"
 #include "helper.h"
 #include "xbee.h"
+#include "pixy_to_arm.h"
 
 int main(void)
 {
@@ -56,6 +57,28 @@ int main(void)
     pixy_block_t marker[PIXY_NUM_CAMS];
     int r[PIXY_NUM_CAMS];
 
+
+    // Initialize pixy_pos(s)
+    // Think about how to initialize these values better
+    pixy_pos xz_old = {0, 0};
+    pixy_pos yz_old = {0, 0};
+    pixy_pos xz_cur = {0, 0};
+    pixy_pos yz_cur = {0, 0};
+
+    // Get the first reading when both pixys see the marker
+    do {
+        for (uint8_t c = 0; c < PIXY_NUM_CAMS; c++) {
+            r[c] = pixy_get_marker(c, &marker[c]);
+        }
+        delay_ms(10);
+    } while (r[0] != 1 || r[1] != 1);
+
+    xz_old.a = marker[0].x;
+    xz_old.b = marker[0].y;
+    yz_old.a = marker[1].x;
+    yz_old.b = marker[1].y;
+
+
     for (;;)
     {
 
@@ -64,8 +87,33 @@ int main(void)
             r[c] = pixy_get_marker(c, &marker[c]);
         }
 
+        // skip this sample if either camera cannot see the marker
+        if (r[0] != 1 || r[1] != 1) {
+            delay_ms(100);
+            continue;
+        }
+
+        // assume marker[0][x,y] captures (x, z) 
+        xz_cur.a = marker[0].x;
+        xz_cur.b = marker[0].y;
+
+        // assume marker[1][x,y] captures (y, z)
+        yz_cur.a = marker[1].x;
+        yz_cur.b = marker[1].y;
+
+        pixy_to_targ(&xz_old, &yz_old, &xz_cur, &yz_cur);
+
+
         // if marker is seen send the data
-        while (!send_pixy_data(marker, r)) {}
+        while (!send_tar(&arm_target)) {}
+
+        // Update xz_old and yz_old
+        // Question for testing: Does the time delay give the arm enough time to reach the target?
+        // Possible Improvement: Read the servo positions and use forward kinematics to find the actual (x, y, z) position for the arm
+        xz_old.a = xz_cur.a;
+        xz_old.b = xz_cur.b;
+        yz_old.a = yz_cur.a;
+        yz_old.b = yz_cur.b;
 
         delay_ms(100);
     }

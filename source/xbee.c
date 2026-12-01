@@ -42,14 +42,16 @@
 #include "xmc_uart.h"
 #include <stdint.h>
 #include "xbee.h"
+#include "pixy_to_arm.h"
 
 
+// THIS IS FOR SENDING JUST THE TARGET MOVEMENT
 
 // current packet being sent
-static uint8_t tx_pkt[PKT_P_LEN];
+static uint8_t tx_pkt[TAR_PKT_LEN];
 
 // the byte being sent in a pkt
-static volatile uint8_t tx_next = PKT_P_LEN;
+static volatile uint8_t tx_next = TAR_PKT_LEN;
 
 // currently sending a packet -> cleared when last byte is sent
 static volatile uint8_t tx_busy = 0;
@@ -76,48 +78,34 @@ uint8_t calc_crc(const uint8_t *data, int n){
 }
 
 // Bytes 0-1 are "start identifier"
-// Byte 2 is the seen flags (bit 0 = camera 0, bit 1 = camera 1)
+// Bytes 2-5 are x_targ
+// Bytes 6-9 are y_targ
+// Bytes 10-13 are z_targ
+// Bytte 14 is the crc byte
 
-// Bytes 3-10 are camera 0, bytes 11-18 are camera 1:
-// Byte 3-4 is x (315 > 255)
-// Byte 5 is y (207 < 255)
-// Bytes 6-7 are w (316 > 255)
-// Byte 8 is h (208 < 255)
-// Byte 9 is index (1 byte)
-// Byte 10 is age (1 byte)
-
-// Byte 19 is CRC
-
-int send_pixy_data(const pixy_block_t *pixy_data, const int *r){
+int send_tar(const target *tar_data){
 
     // if the previous packet is still being sent, don't send anything
     if (tx_busy){ return 0; }
 
-    tx_pkt[0] = PIXY_PKT_S0;
-    tx_pkt[1] = PIXY_PKT_S1;
-    tx_pkt[2] = 0;
+    tx_pkt[0] = TAR_PKT_S0;
+    tx_pkt[1] = TAR_PKT_S1;
 
-    for (int c = 0; c < PIXY_NUM_CAMS; c++){
-        uint8_t *p = &tx_pkt[3 + 8 * c];
-        
-        // Write the data if the camera marker was seen (r[c] = 1)
-        if (r[c] == 1){
-            tx_pkt[2] |= (uint8_t)(1U << c);
-            p[0] = (uint8_t)((pixy_data->x) >> 8);
-            p[1] = (uint8_t)((pixy_data->x) & 0xFF);
-            p[2] = (uint8_t)(pixy_data->y);
-            p[3] = (uint8_t)((pixy_data->w) >> 8);
-            p[4] = (uint8_t)((pixy_data->w) & 0xFF);
-            p[5] = (uint8_t)(pixy_data->h);
-            p[6] = pixy_data->index;
-            p[7] = pixy_data->age;
-        } else {
-            for (int i = 0; i < 8; i++){ p[i] = 0; }
-        }
+    // The union converts from float to 32 bit. 
+    union { float f; uint32_t u; } v;
+    const float vals[3] = { tar_data->x_targ, tar_data->y_targ, tar_data->z_targ };
+
+    for (int i = 0; i < 3; i++){
+        v.f = vals[i];
+        uint8_t *p = &tx_pkt[2 + 4 * i];
+        p[0] = (uint8_t)(v.u >> 24);
+        p[1] = (uint8_t)(v.u >> 16);
+        p[2] = (uint8_t)(v.u >> 8);
+        p[3] = (uint8_t)(v.u & 0xFF);
     }
 
     // get the crc value
-    tx_pkt[PKT_P_LEN - 1] = calc_crc(&tx_pkt[2], PKT_P_DATA);
+    tx_pkt[TAR_PKT_LEN - 1] = calc_crc(&tx_pkt[2], TAR_DATA_LEN);
 
     // Send the first byte -> transmit buffer free continues to send them
     tx_busy = 1;
@@ -132,7 +120,7 @@ void XBEE_UART_TRANSMIT_BUFFER_EVENT_HANDLER(void){
     XMC_UART_CH_ClearStatusFlag(XBEE_UART_HW, XMC_UART_CH_STATUS_FLAG_TRANSMIT_BUFFER_INDICATION);
 
     // keep sending the bytes when transmit buffer is free, if last byte -> no longer busy
-    if (tx_next < PKT_P_LEN){
+    if (tx_next < TAR_PKT_LEN){
         uint8_t b = tx_pkt[tx_next];
         tx_next++;
         XMC_UART_CH_Transmit(XBEE_UART_HW, b);
@@ -140,5 +128,3 @@ void XBEE_UART_TRANSMIT_BUFFER_EVENT_HANDLER(void){
         tx_busy = 0;    
     }
 }
-
-
