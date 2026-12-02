@@ -1,0 +1,234 @@
+#include <assert.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "modules/arm_calibration.h"
+#include "modules/arm_config.h"
+#include "modules/ik.h"
+#include "modules/kinematics.h"
+#include "library/servo_bus.h"
+#include "library/track_range.h"
+
+/* Runs the real short-step code and checks every servo command. */
+
+XMC_USIC_CH_t test_uart;
+XMC_USIC_CH_t test_terminal_uart;
+
+#define PERIOD 50U
+#define MOVE   90U
+#define PI 3.14159265f
+
+static const uint8_t ids[5] = { ARM_BASE_ID, ARM_SHOULDER_ID, ARM_ELBOW_ID, ARM_WRIST_ID, ARM_ROLL_ID };
+static uint16_t position[7], queued[7], queued_ms[7];
+static bool pending[7];
+static unsigned starts, delays;
+static uint32_t delayed_ms;
+
+bool servo_set_torque(XMC_USIC_CH_t *uart, uint8_t id, bool enabled)
+{
+    (void)id;
+    return uart == &test_uart && enabled;
+}
+
+bool servo_move(XMC_USIC_CH_t *uart, uint8_t id, uint16_t units, uint16_t ms)
+{
+    (void)uart; (void)id; (void)units; (void)ms;
+    assert(0);      /* tracking only uses synchronized moves */
+    return false;
+}
+
+bool servo_move_wait(XMC_USIC_CH_t *uart, uint8_t id, uint16_t units, uint16_t ms)
+{
+    uint16_t low, high;
+    assert(uart == &test_uart && arm_servo_units_limits(id, &low, &high));
+    assert(units >= low && units <= high && !pending[id]);
+    queued[id] = units;
+    queued_ms[id] = ms;
+    pending[id] = true;
+    return true;
+}
+
+bool servo_start_queued(XMC_USIC_CH_t *uart)
+{
+    assert(uart == &test_uart);
+    for (unsigned i = 0; i < 5U; i++) {
+        assert(pending[ids[i]] && queued_ms[ids[i]] == queued_ms[ids[0]]);
+        position[ids[i]] = queued[ids[i]];
+        pending[ids[i]] = false;
+    }
+    starts++;
+    return true;
+}
+
+void XMC_Delay(uint32_t ms) { delays++; delayed_ms += ms; }
+uint32_t XMC_UART_CH_GetStatusFlag(XMC_USIC_CH_t *uart) { (void)uart; return 0; }
+void XMC_UART_CH_ClearStatusFlag(XMC_USIC_CH_t *uart, uint32_t flags) { (void)uart; (void)flags; }
+uint16_t XMC_UART_CH_GetReceivedData(XMC_USIC_CH_t *uart) { (void)uart; return 0; }
+void XMC_UART_CH_Transmit(XMC_USIC_CH_t *uart, uint16_t data) { (void)uart; (void)data; }
+
+static void solve(float x, float y, float z, uint16_t target[5])
+{
+    kin_joints_t joints;
+    kin_units_t units;
+    kin_hand_t hand;
+    assert(kin_solve_level_preferred(kin_cartesian_to_polar(x, y, z), KIN_HAND_FORWARD,
+                                     &joints, &units, &hand) == KIN_OK);
+    target[0] = units.value[KIN_BASE];
+    target[1] = units.value[KIN_SHOULDER];
+    target[2] = units.value[KIN_ELBOW];
+    target[3] = hand.wrist.units;
+    target[4] = hand.roll_units;
+}
+
+/* Takes one step and checks its speed, direction and timing. */
+static ik_step_t step(float x, float y, float z)
+{
+    uint16_t before[7], target[5];
+    memcpy(before, position, sizeof(before));
+    solve(x, y, z, target);
+    unsigned starts_before = starts, delays_before = delays;
+
+    ik_step_t result = ik_step_to_xyz(x, y, z, PERIOD, MOVE);
+    assert(delays == delays_before);        /* never waits */
+    if (result != IK_STEP_MOVING) {
+        assert(starts == starts_before && memcmp(before, position, sizeof(before)) == 0);
+        return result;
+    }
+    assert(starts == starts_before + 1U);
+
+    bool moved = false;
+    for (unsigned i = 0; i < 5U; i++) {
+        uint8_t id = ids[i];
+        int travel = position[id] - before[id], remaining = target[i] - before[id];
+        float degrees;
+        assert(queued_ms[id] == MOVE);
+        assert(arm_servo_speed_distance(id, before[id], position[id], &degrees));
+        assert(degrees <= ARM_SPEED_DEG_S * PERIOD / 1000.0f + 0.001f);     /* speed limit */
+        assert(travel == 0 || (travel > 0) == (remaining > 0));             /* toward the target */
+        assert(abs(travel) <= abs(remaining));                              /* no overshoot */
+        moved = moved || travel != 0;
+    }
+    assert(moved);      /* always makes progress */
+    return result;
+}
+
+/* Moves all the way to a target. The servos must stay together: each stays
+   within about one unit of a straight line between start and target, measured
+   by the servo that travels farthest. */
+static float worst_path_error;
+
+static unsigned go(float x, float y, float z)
+{
+    uint16_t target[5], start[5];
+    solve(x, y, z, target);
+    unsigned farthest = 0, n = 0;
+    for (unsigned i = 0; i < 5U; i++) {
+        start[i] = position[ids[i]];
+        if (abs(target[i] - start[i]) > abs(target[farthest] - start[farthest])) { farthest = i; }
+    }
+    while (step(x, y, z) == IK_STEP_MOVING) {
+        assert(++n < 2000U);
+        float done = (float)(position[ids[farthest]] - start[farthest]) / (float)(target[farthest] - start[farthest]);
+        for (unsigned i = 0; i < 5U; i++) {
+            float line = (float)start[i] + done * (float)(target[i] - start[i]);
+            worst_path_error = fmaxf(worst_path_error, fabsf((float)position[ids[i]] - line));
+        }
+    }
+    for (unsigned i = 0; i < 5U; i++) { assert(position[ids[i]] == target[i]); }   /* exactly there */
+    assert(step(x, y, z) == IK_STEP_ARRIVED);
+    return n;
+}
+
+static float random_between(float low, float high) { return low + (high - low) * ((float)rand() / (float)RAND_MAX); }
+
+int main(void)
+{
+    assert(ik_init());
+    delays = 0;
+    delayed_ms = 0;
+
+    /* The starting pose is unknown until one full move finishes. */
+    assert(ik_step_to_xyz(117, 0, 43, PERIOD, MOVE) == IK_STEP_NO_POSE && starts == 0U);
+    assert(!ik_move_to_xyz(300, 0, 43) && starts == 0U);
+    assert(ik_step_to_xyz(117, 0, 43, PERIOD, MOVE) == IK_STEP_NO_POSE);
+    assert(ik_move_to_xyz(117, 0, 43) && starts == 1U);
+    assert(delays == 1U && delayed_ms == 300000U / ARM_SPEED_DEG_S);
+    assert(step(117, 0, 43) == IK_STEP_ARRIVED);
+
+    /* Unreachable: nothing is sent. */
+    uint16_t before[7];
+    memcpy(before, position, sizeof(before));
+    assert(ik_step_to_xyz(300, 0, 43, PERIOD, MOVE) == IK_STEP_REJECTED);
+    assert(ik_step_to_xyz(0, 0, 10, PERIOD, MOVE) == IK_STEP_REJECTED);
+    assert(memcmp(before, position, sizeof(before)) == 0 && starts == 1U);
+
+    /* A full sweep takes about as many steps as its time at the speed limit. */
+    go(117, -80, 43);
+    uint16_t from[5], to[5];
+    solve(117, -80, 43, from);
+    solve(117, 80, 43, to);
+    float sweep_ms = 0.0f;
+    for (unsigned i = 0; i < 5U; i++) {
+        float degrees;
+        assert(arm_servo_speed_distance(ids[i], from[i], to[i], &degrees));
+        sweep_ms = fmaxf(sweep_ms, degrees * 1000.0f / ARM_SPEED_DEG_S);
+    }
+    unsigned sweep = go(117, 80, 43), ideal = (unsigned)ceilf(sweep_ms / PERIOD);
+    assert(sweep >= ideal && sweep <= ideal + ideal / 4U + 2U);
+
+    /* Halfway through a sweep, the next step after a new target turns around. */
+    for (unsigned i = 0; i < sweep / 2U; i++) { assert(step(117, -80, 43) == IK_STEP_MOVING); }
+    uint16_t halfway = position[ARM_BASE_ID];
+    assert(halfway > from[0] && halfway < to[0]);
+    assert(step(117, 80, 43) == IK_STEP_MOVING && position[ARM_BASE_ID] > halfway);
+
+    /* Long and short moves between many points, each followed all the way. */
+    srand(2);
+    for (unsigned trial = 0; trial < 300U; trial++) {
+        go(roundf(random_between(TRACK_X_MIN_MM, TRACK_X_MAX_MM)),
+           roundf(random_between(TRACK_Y_MIN_MM, TRACK_Y_MAX_MM)),
+           roundf(random_between(TRACK_Z_MIN_MM, TRACK_Z_MAX_MM)));
+    }
+    if (worst_path_error > 1.5f) { fprintf(stderr, "servos up to %.1f units apart at %u deg/s\n", worst_path_error, (unsigned)ARM_SPEED_DEG_S); }
+    assert(worst_path_error <= 1.5f);
+
+    /* Change the target at random, often partway through a move. The arm must
+       always be in the same pose: base facing forward, elbow bent down, hand
+       nearly level. Also record how far the wrist leaves its range. */
+    float low_z = 1e9f, high_z = -1e9f, low_rho = 1e9f, high_rho = 0.0f, tilt = 0.0f, base = 0.0f, elbow = -1e9f;
+    srand(1);
+    for (unsigned trial = 0; trial < 20000U; trial++) {
+        bool corner = rand() % 2 == 0;      /* extremes are the hardest case */
+        float x = corner ? (rand() % 2 ? TRACK_X_MIN_MM : TRACK_X_MAX_MM) : roundf(random_between(TRACK_X_MIN_MM, TRACK_X_MAX_MM));
+        float y = corner ? (rand() % 2 ? TRACK_Y_MIN_MM : TRACK_Y_MAX_MM) : roundf(random_between(TRACK_Y_MIN_MM, TRACK_Y_MAX_MM));
+        float z = corner ? (rand() % 2 ? TRACK_Z_MIN_MM : TRACK_Z_MAX_MM) : roundf(random_between(TRACK_Z_MIN_MM, TRACK_Z_MAX_MM));
+        unsigned count = 1U + (unsigned)rand() % 25U;
+        for (unsigned n = 0; n < count && step(x, y, z) == IK_STEP_MOVING; n++) {
+            float angle[4];
+            kin_joints_t joints;
+            for (unsigned i = 0; i < 4U; i++) { assert(arm_servo_angle(ids[i], position[ids[i]], &angle[i])); }
+            joints.angle[KIN_BASE] = angle[0] * PI / 180.0f;
+            joints.angle[KIN_SHOULDER] = angle[1] * PI / 180.0f;
+            joints.angle[KIN_ELBOW] = angle[2] * PI / 180.0f;
+            float wx, wy, wz;
+            kin_forward(&joints, &wx, &wy, &wz);
+            low_z = fminf(low_z, wz);
+            high_z = fmaxf(high_z, wz);
+            low_rho = fminf(low_rho, hypotf(wx, wy));
+            high_rho = fmaxf(high_rho, hypotf(wx, wy));
+            tilt = fmaxf(tilt, fabsf(angle[1] + angle[2] + angle[3]));
+            base = fmaxf(base, fabsf(angle[0]));
+            elbow = fmaxf(elbow, angle[2]);
+        }
+    }
+    assert(position[ARM_ROLL_ID] == 0U);
+    assert(base < 45.0f && elbow < -30.0f && low_rho > 85.0f && tilt < 8.0f);
+    assert(low_z > -15.0f && high_z < 110.0f);
+
+    printf("PASS: %u deg/s synchronized steps, speed limit, exact arrival, reversal (sweep %u steps, ideal %u); "
+           "random target changes: wrist z %.1f..%.1f mm, %.1f..%.1f mm from the base axis, "
+           "hand tilt up to %.1f deg, base within %.1f deg, no flips; servos within %.1f units of a straight path\n",
+           (unsigned)ARM_SPEED_DEG_S, sweep, ideal, low_z, high_z, low_rho, high_rho, tilt, base, worst_path_error);
+    return 0;
+}

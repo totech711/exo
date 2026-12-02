@@ -4,7 +4,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-typedef struct { uint32_t TBCTR; } XMC_USIC_CH_t;
+typedef struct { uint32_t TBCTR; uint32_t RBUFSR; } XMC_USIC_CH_t;
 extern XMC_USIC_CH_t test_uart;
 extern XMC_USIC_CH_t test_terminal_uart;
 #define XMC_UART1_CH0 (&test_uart)

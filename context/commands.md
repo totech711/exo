@@ -1,5 +1,9 @@
 # Open and debug Exo
 
+For the arm and Pixy boards together on Mac, use the
+[two-board launch instructions](dual-board-debug.md). The paired workspace is
+`exo.dual.local.code-workspace`, with **Exo: Arm + Camera** as its launch choice.
+
 Install VS Code, ModusToolbox (including ARM GCC), SEGGER J-Link, and Git first.
 Install the recommended Cortex-Debug and ModusToolbox extensions when VS Code
 offers them. Mac also needs Python 3 and Apple's command-line tools (`make`).
@@ -70,25 +74,65 @@ and choose `exo.local.code-workspace`.
 
 ## Run a test
 
-1. Set `DEMO ?= hand`, `DEMO ?= arm` or `DEMO ?= ik` in `Makefile` and save it.
+1. Set `DEMO ?= hand`, `DEMO ?= arm`, `DEMO ?= ik` or `DEMO ?= sweep` in `Makefile` and
+   save it. `sweep` moves the arm along a smooth test path with the tracking steps
+   ([details](dual-board-debug.md#sweep-test-is-the-vibration-from-the-steps)).
 2. For the hand, set `HAND_DURATION_MS` (for example, `2000`). For the arm, set
    the intended `ARM_SERVO_ID`, distinct verified A/B positions, and duration.
 3. Select **Exo: Launch (JLink)** in **Run and Debug** and press **F5**.
 4. It builds and flashes, then pauses at `main`. Press **F5** again to continue.
    Disable other breakpoints to observe continuous movement.
 
-## Open the serial terminal
+## Open the serial terminals
 
-The `ik` demo reads targets from, and prints to, the board's USB serial port
-(115200 baud). On Mac:
+Use a separate Mac terminal tab for each board (115200 baud). Open both before
+launching so you can see the startup messages.
+
+Arm board (`DEMO=track` messages, or typed `DEMO=ik` targets):
 
 ```sh
-screen /dev/tty.usbmodem0005912152241 115200
+screen /dev/cu.usbmodem0005912152241 115200
 ```
 
-The number in the device name is specific to this board; run
-`ls /dev/tty.usbmodem*` to find it on another one. Quit `screen` with
-**Ctrl-A**, then **K**, then **Y**.
+Pixy camera board (**c** calibrates: the arm visits 18 points and you match each
+one with the band and **Enter**. Then **Enter** follows. Not calibrated, **Enter**
+sets the origin and moves the arm to home. **s** stops):
+
+```sh
+screen /dev/cu.usbmodem0005912143691 115200
+```
+
+Click the Pixy tab before pressing a key. Clear the area around the arm before
+calibrating, following or setting the origin.
+
+Quit `screen` with **Ctrl-A**, then **K**, then **Y**. Closing a terminal does not
+stop the arm.
+
+These device names are for our two boards. List the connected ports with:
+
+```sh
+ls /dev/cu.usbmodem*
+```
+
+If a port is busy, only one program can use it at a time. Find that program with:
+
+```sh
+lsof /dev/cu.usbmodem*
+```
+
+If it is `screen`, go to its tab. If you cannot find the tab, list the sessions:
+
+```sh
+screen -ls
+```
+
+Then bring one into the current tab, replacing `SESSION_ID` with its number:
+
+```sh
+screen -d -r SESSION_ID
+```
+
+See [two-board debugging](dual-board-debug.md) for the full tracking test.
 
 ## Launch notes
 

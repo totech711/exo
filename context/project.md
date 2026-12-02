@@ -166,6 +166,31 @@ int main(void) {
 
 ## Section 5: Open Questions and Unknowns
 
+## Two-board Mac debugging — November 30, 2026
+
+The robotic arm uses J-Link probe **591215224**. The second board, connected
+for the Pixy cameras, uses **591214369**. Camera firmware from `pixy-7sigs`
+commit `1de46b37cd290a952aa902cecb18ba604ff87a49` is imported under `camera/`
+as a separate application; the root application remains the arm firmware.
+Root `.cyignore` excludes the camera project so each builds its own BSP and ELF.
+
+On the Mac, open `exo.dual.local.code-workspace` and select **Exo: Arm + Camera**
+to build, flash and debug both with one F5. The camera board sends arm targets
+from the wrist band (all seven colors by default: S1–S7 are red, orange, yellow,
+green, cyan, blue and violet) over XBee and the arm follows with `DEMO=track`.
+Pressing **c** in the camera terminal calibrates the cameras (December 1, 2026):
+the arm visits 18 points, the user matches each with the band, and the board
+learns each camera's view, so the cameras can be placed and turned freely.
+See [board IDs, serial ports, setup, controls and XBee wiring](dual-board-debug.md).
+
+## Hand tracking markers — November 30, 2026
+
+The team chose colored markers for camera tracking: four uniquely colored balls
+on a wrist band (S1–S4) and one patch each on the back and palm side of the
+knuckles (S5–S6), with S7 reserved for an optional fifth wrist ball. Two Pixy2
+cameras use them to derive hand position, forearm roll (servo 2) and wrist
+pitch (servo 3). See [marker colors, computation and fallbacks](hand-tracking-markers.md).
+
 ## Additional Project Notes: Robotic Hand PWM Calibration
 
 Calibration values provided by the team on November 13, 2026 (added after the proposal).

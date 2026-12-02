@@ -110,7 +110,16 @@ ARM_SERVO_ID ?= 2
 ARM_DURATION_MS ?= 4000
 ARM_POSITION_A ?= 0
 ARM_POSITION_B ?= 1000
-ROB_UART ?= XMC_UART0_CH0
+# DEMO=track ignores arm target changes smaller than this (mm).
+TRACK_DEADBAND_MM ?= 2
+# DEMO=track moves in steps this long (20..200 ms) and checks for a new target
+# before each one. Times ARM_SPEED_DEG_S, it must be at least 400.
+TRACK_STEP_MS ?= 50
+# Extra time (ms, 0 to TRACK_STEP_MS) each servo gets to finish a step, so steps
+# blend together. More is smoother but adds a little lag.
+TRACK_STEP_OVERLAP_MS ?= 40
+# DEMO=track holds after this long (ms) without a valid packet.
+TRACK_LINK_HOLD_MS ?= 250
 
 ifeq ($(DEMO),arm)
 DEFINES+=APP_ARM_TEST ARM_UART_HW=$(ARM_UART) ARM_SERVO_ID=$(ARM_SERVO_ID) ARM_DURATION_MS=$(ARM_DURATION_MS)
@@ -123,7 +132,15 @@ endif
 else ifeq ($(DEMO),hand)
 DEFINES+=HAND_DURATION_MS=$(HAND_DURATION_MS)
 else ifeq ($(DEMO),rob)
-DEFINES+=APP_ROB_TEST XBEE_UART_HW=$(ROB_UART)
+# XBEE_UART_HW comes from design.modus (USIC2 CH0, P5.0/P5.1)
+DEFINES+=APP_ROB_TEST
+else ifeq ($(DEMO),sweep)
+# Smooth test path with the tracking steps; no cameras or XBee
+DEFINES+=APP_TRACK APP_SWEEP ARM_UART_HW=$(ARM_UART) ARM_SPEED_DEG_S=$(ARM_SPEED_DEG_S)
+DEFINES+=TRACK_STEP_MS=$(TRACK_STEP_MS) TRACK_STEP_OVERLAP_MS=$(TRACK_STEP_OVERLAP_MS)
+else ifeq ($(DEMO),track)
+DEFINES+=APP_TRACK ARM_UART_HW=$(ARM_UART) ARM_SPEED_DEG_S=$(ARM_SPEED_DEG_S) TRACK_DEADBAND_MM=$(TRACK_DEADBAND_MM)
+DEFINES+=TRACK_STEP_MS=$(TRACK_STEP_MS) TRACK_STEP_OVERLAP_MS=$(TRACK_STEP_OVERLAP_MS) TRACK_LINK_HOLD_MS=$(TRACK_LINK_HOLD_MS)
 else ifeq ($(DEMO),ik)
 DEFINES+=APP_IK_TEST ARM_UART_HW=$(ARM_UART) ARM_SPEED_DEG_S=$(ARM_SPEED_DEG_S)
 ifeq ($(IK_INPUT_MODE),polar)
@@ -134,7 +151,7 @@ else
 $(error IK_INPUT_MODE must be cartesian or polar)
 endif
 else
-$(error DEMO must be hand, arm, rob, or ik)
+$(error DEMO must be hand, arm, rob, ik, track, or sweep)
 endif
 
 # Select softfp or hardfp floating point. Default is softfp.

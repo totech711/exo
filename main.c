@@ -42,6 +42,7 @@
 #include "modules/arm.h"
 #include "modules/robot.h"
 #include "modules/ik.h"
+#include "modules/track.h"
 
 int main(void)
 {
@@ -59,6 +60,10 @@ int main(void)
     rob_run();
 #elif defined(APP_IK_TEST)
     ik_run();
+#elif defined(APP_SWEEP)
+    track_sweep_run();
+#elif defined(APP_TRACK)
+    track_run();
 #else
     hand_run();
 #endif
