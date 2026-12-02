@@ -42,12 +42,15 @@
 #include "flex_calibration.h"
 
 void flex_demo_run(void);
+void glove_run(void);
 
 int main(void)
 {
     cy_rslt_t result = cybsp_init();
     if (result != CY_RSLT_SUCCESS) { CY_ASSERT(0); }
-#if defined(APP_FLEX_CALIBRATION)
+#if defined(APP_GLOVE)
+    glove_run();
+#elif defined(APP_FLEX_CALIBRATION)
     flex_calibration_run();
 #else
     flex_demo_run();

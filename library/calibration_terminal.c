@@ -1,4 +1,5 @@
-#if defined(APP_HAND_CALIBRATION) || defined(APP_FLEX_CALIBRATION) || defined(APP_CALIBRATION_HAND)
+#if defined(APP_HAND_CALIBRATION) || defined(APP_FLEX_CALIBRATION) || defined(APP_CALIBRATION_HAND) || \
+    defined(APP_FINGERS)
 
 #include "calibration_terminal.h"
 #include "cybsp.h"

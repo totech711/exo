@@ -44,6 +44,7 @@
 #include "modules/ik.h"
 #include "modules/hand_calibration.h"
 #include "modules/calibration_hand.h"
+#include "modules/fingers.h"
 
 int main(void)
 {
@@ -55,7 +56,9 @@ int main(void)
         CY_ASSERT(0);
     }
 
-#if defined(APP_CALIBRATION_HAND)
+#if defined(APP_FINGERS)
+    fingers_run();
+#elif defined(APP_CALIBRATION_HAND)
     calibration_hand_run();
 #elif defined(APP_HAND_CALIBRATION)
     hand_calibration_run();

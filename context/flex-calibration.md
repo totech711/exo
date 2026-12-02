@@ -1,5 +1,9 @@
 # Automatic flex sensor calibration
 
+For all five fingers at once, calibrated on the boards with Enter and followed over
+XBee, use [glove calibration](glove-calibration.md). This page covers single-sensor
+CSV measurements.
+
 For a sensor worn on your human finger with Enter-confirmed pose matching, use
 [human-hand calibration](human-hand-calibration.md) instead.
 

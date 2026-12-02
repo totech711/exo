@@ -90,6 +90,23 @@ The number in the device name is specific to this board; run
 `ls /dev/tty.usbmodem*` to find it on another one. Quit `screen` with
 **Ctrl-A**, then **K**, then **Y**.
 
+For the hand and glove (`python3 scripts/setup-dual-debug.py --pair glove`, then
+**Exo: Hand + Glove**), open one terminal per board. Calibrate and follow from the
+glove terminal (**c**, Enter at each pose, then Enter). See
+[glove calibration](glove-calibration.md).
+
+```sh
+python3 scripts/glove-terminal.py
+```
+
+```sh
+screen /dev/cu.usbmodem0005912152241 115200
+```
+
+The glove terminal saves each calibration to
+`flexsensor/include/flex_calibration_saved.h`, so the next F5 starts with it.
+Quit it with Ctrl+C.
+
 ## Launch notes
 
 Use the launch option with the **Exo:** prefix. Its build task and debugger

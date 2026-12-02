@@ -1,13 +1,16 @@
 board_names:
   - KIT_XMC47_RELAX_V1
-total_examples: 37
+total_examples: 39
 categories:
   - category: Getting Started
     count: 2
     tags: [blank, empty, freertos, starter, template, gpio, led, xmc]
+  - category: Industrial Communication
+    count: 2
+    tags: [xmc4300, xmc4800, ethercat, industrial-communication, ssc, xmc4000]
   - category: Peripherals
     count: 35
-    tags: [alarm, analog, background, bg, bmi, boot-mode-index, brownout, console, continuous scan, dac, detection, emusb-device, emux, erase, event, extint, feed, fifo, flash-bmi, flash-protection, generic, hello world, hib, hid, i2c, io, isr, loopback, m2m, power-supply, prewarning, printf, program, protection, pwm, qspi, qspi-flash, queue, receiver, rtc, rx, scan, scu, sector, shell, sine, slave, sleep, spi-qspi-flash, systick, toggle, transmitter, trigger, tx, usb, wave, xmc4000, crc, eru, fce, interrupt, master, receive, watchdog, wdt, adc, can, gpio, spi, flash, transmit, usic, vadc, uart, dma, led, xmc]
+    tags: [alarm, analog, background, bg, bmi, boot-mode-index, brownout, console, continuous scan, dac, detection, emusb-device, emux, erase, event, extint, feed, fifo, flash-bmi, flash-protection, generic, hello world, hib, hid, i2c, io, isr, loopback, m2m, power-supply, prewarning, printf, program, protection, pwm, qspi, qspi-flash, queue, receiver, rtc, rx, scan, scu, sector, shell, sine, slave, sleep, spi-qspi-flash, systick, toggle, transmitter, trigger, tx, usb, wave, crc, eru, fce, interrupt, master, receive, watchdog, wdt, adc, can, gpio, spi, xmc4000, flash, transmit, usic, vadc, uart, dma, led, xmc]
 acronym_map:
   afe:
     - Audio Front-End

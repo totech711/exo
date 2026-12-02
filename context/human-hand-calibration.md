@@ -1,5 +1,9 @@
 # Calibrate with the sensor on your human hand
 
+For all five fingers at once, calibrated on the boards with Enter and followed over
+XBee, use [glove calibration](glove-calibration.md). This page covers single-sensor
+CSV measurements.
+
 This mode uses `modules/calibration_hand.c` on the robot board. Tape the flex
 sensor to your **human finger**, move it to visually match the robot finger,
 and confirm each match with Enter. The PC reads the flex board and saves each

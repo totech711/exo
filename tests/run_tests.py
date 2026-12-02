@@ -83,3 +83,46 @@ with tempfile.TemporaryDirectory(prefix="exo-servo-test-") as directory:
             "-o", str(executable),
         ], check=True)
         subprocess.run([str(executable)], check=True)
+
+    executable = Path(directory) / "test_finger_packet"
+    subprocess.run(compiler + [
+        "-std=c99", "-Wall", "-Wextra", "-Werror", "-I", str(root),
+        str(root / "library/finger_packet.c"), str(root / "tests/test_finger_packet.c"), "-o", str(executable),
+    ], check=True)
+    subprocess.run([str(executable)], check=True)
+
+    executable = Path(directory) / "test_fingers"
+    for settings in [[], ["-DFINGERS_SPEED_PCT_S=100", "-DFINGERS_LINK_HOLD_MS=300"], ["-DFINGERS_SPEED_PCT_S=400"]]:
+        subprocess.run(compiler + [
+            "-std=gnu99", "-Wall", "-Wextra", "-Werror", "-DAPP_FINGERS", *settings,
+            "-I", str(root / "tests/stubs"), "-I", str(root),
+            str(root / "library/finger_packet.c"), str(root / "modules/fingers.c"),
+            str(root / "modules/finger_link.c"), str(root / "tests/test_fingers.c"),
+            "-o", str(executable), "-lm",
+        ], check=True)
+        subprocess.run([str(executable)], check=True)
+
+    glove_sources = [str(root / "flexsensor/source/glove_track.c"), str(root / "flexsensor/source/flex_fit.c"),
+                     str(root / "library/finger_packet.c")]
+    glove_includes = ["-DAPP_GLOVE", "-I", str(root / "tests/stubs"), "-I", str(root / "flexsensor/include"),
+                      "-I", str(root / "library"), "-I", str(root)]
+    executable = Path(directory) / "test_glove"
+    saved = "{ { 1, 0.5, -0.45, 0.1, 2000, 400 }, { 0, 0, 0, 0, 0, 0 }, { 1, 1, 2, 0.3, 1800, 350.5 }, " \
+            "{ 1, 0, 0, 0, 0, 0 }, { 1, 0.4, -0.5, 0, 2500, 300 } }"
+    for settings in [[], ["-DFLEX_CAL_LEVELS=4", "-DFLEX_CAL_SAMPLES=3"], ["-DFLEX_CAL_LEVELS=11"],
+                     ["-DFLEX_CAL_LEVELS=3", "-DFLEX_EMA_ALPHA=1"], [f"-DFLEX_CALIBRATION={saved}"]]:
+        subprocess.run(compiler + [
+            "-std=c99", "-Wall", "-Wextra", "-Werror", *settings, *glove_includes,
+            *glove_sources, str(root / "tests/test_glove.c"), "-o", str(executable), "-lm",
+        ], check=True)
+        subprocess.run([str(executable)], check=True)
+
+    executable = Path(directory) / "test_glove_loop"
+    subprocess.run(compiler + [
+        "-std=gnu99", "-Wall", "-Wextra", "-Werror", *glove_includes,
+        *glove_sources, str(root / "tests/test_glove_loop.c"), "-o", str(executable), "-lm",
+    ], check=True)
+    subprocess.run([str(executable)], check=True)
+
+    subprocess.run(["python3", "-m", "unittest", "-q", str(root / "tests/test_dual_debug_setup.py")], check=True)
+    subprocess.run(["python3", "-m", "unittest", "-q", str(root / "tests/test_glove_terminal.py")], check=True)

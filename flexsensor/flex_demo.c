@@ -1,4 +1,4 @@
-#if !defined(APP_FLEX_CALIBRATION)
+#if !defined(APP_FLEX_CALIBRATION) && !defined(APP_GLOVE)
 /******************************************************************************
 * File Name:   main.c
 *

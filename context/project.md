@@ -360,6 +360,13 @@ method guarantees detection of every possible error.
 
 ## Flex-to-hand calibration
 
+On-board calibration (December 1, 2026): the glove board (`flexsensor/`,
+`DEMO=glove`) sends finger targets over XBee to the hand board (root
+`DEMO=fingers`). Pressing **c** in the glove terminal makes the hand close and open
+through 14 poses; you copy each one with Enter. Each finger then gets a
+divider-shaped curve. **Exo: Hand + Glove** builds and runs both boards. See
+[glove-calibration.md](glove-calibration.md).
+
 For human-mounted sensors, see [human-hand-calibration.md](human-hand-calibration.md).
 Root `DEMO=calibration-hand` runs `modules/calibration_hand.c`; the PC script
 `scripts/calibrate-hand.py` uses separate Enter presses to move the robot and
