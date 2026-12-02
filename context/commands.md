@@ -79,33 +79,45 @@ and choose `exo.local.code-workspace`.
 
 ## Open the serial terminal
 
-The `ik` demo reads targets from, and prints to, the board's USB serial port
-(115200 baud). On Mac:
+Each command below first quits any program still using that board's port, such
+as an old `screen` session in another tab, a closed tab or a detached session.
+Then it opens the port (115200 baud). If nothing is using the port, the first
+part does nothing.
+
+The `ik` demo reads targets from, and prints to, the arm board's USB serial port:
 
 ```sh
-screen /dev/tty.usbmodem0005912152241 115200
+lsof -t /dev/cu.usbmodem0005912152241 | xargs kill; sleep 1; screen /dev/cu.usbmodem0005912152241 115200
 ```
 
 The number in the device name is specific to this board; run
-`ls /dev/tty.usbmodem*` to find it on another one. Quit `screen` with
+`ls /dev/cu.usbmodem*` to find it on another one. Quit `screen` with
 **Ctrl-A**, then **K**, then **Y**.
 
 For the hand and glove (`python3 scripts/setup-dual-debug.py --pair glove`, then
-**Exo: Hand + Glove**), open one terminal per board. Calibrate and follow from the
-glove terminal (**c**, Enter at each pose, then Enter). See
+**Exo: Hand + Glove**), open one terminal tab per board. Calibrate and follow from
+the glove terminal (**c**, Enter at each pose, then Enter). See
 [glove calibration](glove-calibration.md).
 
-```sh
-python3 scripts/glove-terminal.py
-```
+Glove board, with the terminal that saves each calibration to
+`flexsensor/include/flex_calibration_saved.h` so the next F5 starts with it
+(quit it with Ctrl+C):
 
 ```sh
-screen /dev/cu.usbmodem0005912152241 115200
+lsof -t /dev/cu.usbmodem0005912152501 | xargs kill; sleep 1; python3 scripts/glove-terminal.py
 ```
 
-The glove terminal saves each calibration to
-`flexsensor/include/flex_calibration_saved.h`, so the next F5 starts with it.
-Quit it with Ctrl+C.
+Hand board (the arm board):
+
+```sh
+lsof -t /dev/cu.usbmodem0005912152241 | xargs kill; sleep 1; screen /dev/cu.usbmodem0005912152241 115200
+```
+
+To see what is using a port without quitting it:
+
+```sh
+lsof /dev/cu.usbmodem*
+```
 
 ## Launch notes
 

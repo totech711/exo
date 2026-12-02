@@ -66,22 +66,22 @@ The first time after switching from the camera-test branch, check the startup
 messages below. If a board shows the wrong mode, stop debugging, delete `build/`
 and `flexsensor/build/` (generated files only), and press F5 again.
 
-Open both terminals. The glove's runs a small terminal that saves each
-calibration (see **Keeping it** below); it needs only Python 3:
+Open both terminals, one tab each. The glove's is a small terminal that saves
+each calibration (see **Keeping it** below); it needs only Python 3:
 
 ```bash
-python3 scripts/glove-terminal.py
+lsof -t /dev/cu.usbmodem0005912152501 | xargs kill; sleep 1; python3 scripts/glove-terminal.py
 ```
 
 ```bash
-screen /dev/cu.usbmodem0005912152241 115200
+lsof -t /dev/cu.usbmodem0005912152241 | xargs kill; sleep 1; screen /dev/cu.usbmodem0005912152241 115200
 ```
 
-The glove terminal works like screen: keys go to the board, Ctrl+C or Ctrl+]
-quits. If it says the port is in use, a screen session still has it: close it
-(Ctrl+A, then K, then Y) or find it with `lsof /dev/cu.usbmodem0005912152501`.
-If the board's USB disappears, the terminal waits for it to come back.
-`screen /dev/cu.usbmodem0005912152501 115200` still works, without the saving.
+Each command first quits any program still using that port, such as an old
+screen session, then opens it. The glove terminal works like screen: keys go to
+the board, Ctrl+C or Ctrl+] quits. If the board's USB disappears, it waits for
+it to come back. `screen /dev/cu.usbmodem0005912152501 115200` still works,
+without the saving.
 
 The glove terminal starts with "Glove: 5 flex sensors…" and the hand terminal
 with "Hand follows the glove…". Every key below goes to the **glove** terminal.
