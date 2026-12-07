@@ -2,9 +2,11 @@
 
 #include "cybsp.h"
 #include "cy_utils.h"
+#include "cycfg_peripherals.h"
 #include "xmc_uart.h"
 #include <math.h>
 #include <stdio.h>
+#include <string.h>
 #include "finger_packet.h"
 #include "glove_adc.h"
 #include "glove_clock.h"
@@ -14,6 +16,14 @@
 #define GLOVE_PERIOD_MS   50U   /* a finger packet every 50 ms */
 #define STATUS_PERIOD_MS 500U   /* a terminal line twice a second */
 #define ADC_PERIOD_MS      2U   /* sensors read about 25 times per packet and averaged */
+#define LINE_SIZE        600U   /* longest calibration line accepted from the terminal */
+
+/* Where the calibration in use at startup came from. */
+#if defined(FLEX_CALIBRATION_FILE)
+static const char start_calibration[] = "calibration/" FLEX_CALIBRATION_FILE;
+#else
+static const char start_calibration[] = "the built-in calibration";
+#endif
 
 static const char *const finger_name[GLOVE_FINGERS] = { "thumb", "index", "middle", "ring", "pinky" };
 static const char *const finger_words[GLOVE_FINGERS] = {
@@ -37,6 +47,38 @@ static unsigned first_finger(uint8_t bits)
     return f;
 }
 
+/* Keys typed in the terminal arrive by interrupt into rx_data, so none are lost
+   while the board prints, and a whole calibration line sent by
+   scripts/glove-terminal.py fits. */
+#define RX_SIZE 1024U                   /* a power of 2 */
+static volatile uint8_t rx_data[RX_SIZE];
+static volatile uint32_t rx_head;       /* written by the interrupt */
+static volatile uint32_t rx_tail;       /* written by the main loop */
+
+// Runs when the terminal UART receives data. It holds up to two bytes, so read
+// until it is empty. Bytes that do not fit are dropped.
+void CYBSP_DEBUG_UART_RECEIVE_EVENT_HANDLER(void)
+{
+    XMC_UART_CH_ClearStatusFlag(CYBSP_DEBUG_UART_HW, XMC_UART_CH_STATUS_FLAG_RECEIVE_INDICATION |
+                                                     XMC_UART_CH_STATUS_FLAG_ALTERNATIVE_RECEIVE_INDICATION);
+    while ((CYBSP_DEBUG_UART_HW->RBUFSR & (USIC_CH_RBUFSR_RDV0_Msk | USIC_CH_RBUFSR_RDV1_Msk)) != 0U) {
+        const uint8_t byte = (uint8_t)XMC_UART_CH_GetReceivedData(CYBSP_DEBUG_UART_HW);
+        const uint32_t next = (rx_head + 1U) & (RX_SIZE - 1U);
+        if (next != rx_tail) {
+            rx_data[rx_head] = byte;
+            rx_head = next;
+        }
+    }
+}
+
+static bool next_key(char *key)
+{
+    if (rx_tail == rx_head) return false;
+    *key = (char)rx_data[rx_tail];
+    rx_tail = (rx_tail + 1U) & (RX_SIZE - 1U);
+    return true;
+}
+
 // printf() goes to the debug UART
 int _write(int file, char *ptr, int len)
 {
@@ -57,7 +99,7 @@ static void print_pose(const glove_state_t *s)
            one < GLOVE_FINGERS ? finger_words[one] : "fingers");
 }
 
-// The line to paste into flex_calibration_saved.h: enough digits to give back the same floats
+// The calibration line (glove_track.h): enough digits to give back the same floats
 static void print_calibration(const glove_state_t *s)
 {
     printf("#define FLEX_CALIBRATION {");
@@ -138,8 +180,8 @@ static void print_done(const glove_state_t *s)
     for (unsigned f = 0; f < GLOVE_FINGERS; f++) rms = fmaxf(rms, s->model[f].valid ? s->rms[f] : 0.0f);
     if (rms > 0.10f)
         printf("Typical errors above 10%% are large: calibrate again, matching the hand more carefully.\n");
-    printf("To keep it after a reset, this line goes at the end of flexsensor/include/flex_calibration_saved.h "
-           "(scripts/glove-terminal.py saves it there for you):\n");
+    printf("scripts/glove-terminal.py saves this line as a new file in calibration/glove/ "
+           "(with screen, save it there yourself):\n");
     print_calibration(s);
     printf("Press Enter to follow (the hand copies your fingers), c to calibrate again, 1-5 for one finger.\n");
 }
@@ -177,15 +219,62 @@ static void print_status(const glove_state_t *s, const float reading[GLOVE_FINGE
     }
 }
 
+/* The fingers in use, as "thumb index middle", or "none". */
+static void print_fingers(uint8_t bits)
+{
+    if (bits == 0U) printf("none");
+    for (unsigned f = 0, first = 1; f < GLOVE_FINGERS; f++) {
+        if (!(bits & (1U << f))) continue;
+        printf(first ? "%s" : " %s", finger_name[f]);
+        first = 0;
+    }
+}
+
+/* A line typed or sent starting with '#': a calibration to load (l in
+   scripts/glove-terminal.py). Once loaded, the hand follows it. */
+static void handle_line(glove_state_t *state, const char *line, bool too_long)
+{
+    flex_model_t model[GLOVE_FINGERS];
+    if (too_long || !glove_parse_calibration(line, model)) {
+        printf("\nNot loaded: that is not a complete calibration line. The calibration in use stays.\n");
+        return;
+    }
+    glove_set_calibration(state, model);
+    printf("\nCalibration loaded. Calibrated fingers: ");
+    print_fingers(glove_calibrated(state));
+    printf(".\n");
+    if (glove_follow(state))
+        printf("Following: the hand copies your fingers. s = stop, c = calibrate again.\n");
+    else
+        printf("It has no calibrated finger: press c to calibrate.\n");
+}
+
 static void handle_keys(glove_state_t *state)
 {
-    const uint32_t rx_flags = XMC_UART_CH_STATUS_FLAG_RECEIVE_INDICATION |
-                              XMC_UART_CH_STATUS_FLAG_ALTERNATIVE_RECEIVE_INDICATION;
+    static char line[LINE_SIZE];
+    static size_t line_length;
+    static bool in_line, too_long;      /* collecting a line that started with '#' */
+    char key;
 
-    while (XMC_UART_CH_GetStatusFlag(CYBSP_DEBUG_UART_HW) & rx_flags) {
-        XMC_UART_CH_ClearStatusFlag(CYBSP_DEBUG_UART_HW, rx_flags);
-        char key = (char)XMC_UART_CH_GetReceivedData(CYBSP_DEBUG_UART_HW);
-        if (key == '\r' || key == '\n') {
+    while (next_key(&key)) {
+        if (in_line) {
+            if (key == '\r' || key == '\n') {
+                line[line_length] = '\0';
+                in_line = false;
+                handle_line(state, line, too_long);
+            } else if (line_length + 1U < LINE_SIZE) {
+                line[line_length++] = key;
+            } else {
+                too_long = true;
+            }
+            continue;
+        }
+        if (key == '#') {
+            in_line = true;
+            too_long = false;
+            line[0] = key;
+            line_length = 1;
+        } else if (key == '\r' || key == '\n') {
             if (state->mode == GLOVE_CALIBRATING) {
                 if (!state->capturing) printf("\nHold still while %u readings are averaged...\n",
                                               (unsigned)FLEX_CAL_SAMPLES);
@@ -281,17 +370,28 @@ void glove_run(void)
     if (!glove_clock_init()) CY_ASSERT(0);
     xbee_tx_init();
     glove_adc_init();
+    NVIC_SetPriority(CYBSP_DEBUG_UART_RECEIVE_EVENT_IRQN, 10U);
+    NVIC_EnableIRQ(CYBSP_DEBUG_UART_RECEIVE_EVENT_IRQN);
 
     static glove_state_t state;     // static: too big for the stack
     glove_init(&state);
 
     printf("\nGlove: 5 flex sensors (P14.0..P14.4: thumb, index, middle, ring, pinky), finger packets "
            "over XBee every %u ms\n", GLOVE_PERIOD_MS);
-    if (glove_calibrated(&state))
-        printf("Calibrated (saved in flex_calibration_saved.h). Enter = follow, c = calibrate again, "
-               "1-5 = calibrate one finger (1 thumb .. 5 pinky), u = drop the calibration, s = stop\n\n");
-    else
-        printf("Not calibrated. c = calibrate, 1-5 = calibrate one finger (1 thumb .. 5 pinky), s = stop\n\n");
+    if (glove_follow(&state)) {
+        /* Calibrated at startup: follow right away. */
+        printf("Calibration %s (", start_calibration);
+        print_fingers(glove_calibrated(&state));
+        printf("): following, the hand copies your fingers. s = stop, Enter = follow again, c = calibrate "
+               "again, 1-5 = calibrate one finger (1 thumb .. 5 pinky), u = drop the calibration\n\n");
+    } else {
+#if defined(FLEX_CALIBRATION) || defined(FLEX_CALIBRATION_FILE)
+        printf("Not calibrated: %s has no calibrated finger.", start_calibration);
+#else
+        printf("Not calibrated: calibration/glove/ had no calibration when this was built.");
+#endif
+        printf(" c = calibrate, 1-5 = calibrate one finger (1 thumb .. 5 pinky), s = stop\n\n");
+    }
 
     uint32_t sum[GLOVE_FINGERS] = { 0 };
     unsigned reads = 0, adc_errors = 0;

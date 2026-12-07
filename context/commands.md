@@ -99,12 +99,13 @@ For the hand and glove (`python3 scripts/setup-dual-debug.py --pair glove`, then
 the glove terminal (**c**, Enter at each pose, then Enter). See
 [glove calibration](glove-calibration.md).
 
-Glove board, with the terminal that saves each calibration to
-`flexsensor/include/flex_calibration_saved.h` so the next F5 starts with it
-(quit it with Ctrl+C):
+Glove board (probe 591215248), with the terminal that saves every calibration
+as a new file in `calibration/glove/` and loads a saved one with **l** (quit it
+with Ctrl+C). The glove starts following `calibration/glove/main.h` without
+Enter; see [saved calibrations](glove-calibration.md#saved-calibrations):
 
 ```sh
-lsof -t /dev/cu.usbmodem0005912152501 | xargs kill; sleep 1; python3 scripts/glove-terminal.py
+lsof -t /dev/cu.usbmodem0005912152481 | xargs kill; sleep 1; python3 scripts/glove-terminal.py
 ```
 
 Hand board (the arm board):

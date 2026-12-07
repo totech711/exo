@@ -127,8 +127,22 @@ typedef struct {
     unsigned bad_finger;                    /* while redoing: the finger that was off */
 } glove_state_t;
 
-/* Starts waiting, with the calibration from flex_calibration_saved.h if any. */
+/* Starts waiting, with the built-in calibration if any: the file from
+   calibration/glove/ that flexsensor/Makefile picks (FLEX_CALIBRATION_FILE). */
 void glove_init(glove_state_t *state);
+
+/* A calibration as one line, as the board prints it after calibrating, as saved
+   in calibration/glove/, and as scripts/glove-terminal.py sends it to load one:
+     #define FLEX_CALIBRATION { { valid, a, b, d, mid, half }, ...five fingers }
+   valid is 1 or 0; a finger with 0 (or no range) is not calibrated. */
+#define GLOVE_CAL_LINE "#define FLEX_CALIBRATION"
+
+/* Reads such a line into model[]. Returns false, changing nothing, unless it is
+   complete: five fingers of six numbers, and nothing after. */
+bool glove_parse_calibration(const char *line, flex_model_t model[GLOVE_FINGERS]);
+
+/* Puts a loaded calibration in use and stops; a calibration in progress ends. */
+void glove_set_calibration(glove_state_t *state, const flex_model_t model[GLOVE_FINGERS]);
 
 /* Starts following. Returns false if no finger is calibrated. */
 bool glove_follow(glove_state_t *state);

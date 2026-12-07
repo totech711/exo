@@ -410,8 +410,60 @@ static void test_saved(void)
 }
 #endif
 
+/* A calibration line, as the board prints it and the terminal sends it to load one. */
+#define FINGER_0 "{ 1, 0.5, -0.45, 0.1, 2000, 400 }"
+#define FINGERS_1_TO_3 "{ 0, 0, 0, 0, 0, 0 }, { 1, 2.5e-05, -1e+10, 0.3, 1800, 350.5 }, { 1, 0, 0, 0, 0, 0 }"
+#define FINGER_4 "{1,0.4,-0.5,0,2500,300}"
+#define LOAD "#define FLEX_CALIBRATION { "
+
+static void test_load_line(void)
+{
+    const char *line = LOAD FINGER_0 ", " FINGERS_1_TO_3 ", " FINGER_4 " }";
+    flex_model_t m[GLOVE_FINGERS];
+    assert(glove_parse_calibration(line, m));
+    assert(m[0].valid && m[0].a == 0.5f && m[0].b == -0.45f && m[0].d == 0.1f && m[0].mid == 2000.0f &&
+           m[0].half == 400.0f);
+    assert(!m[1].valid && m[2].valid && m[2].a == 2.5e-05f && m[2].b == -1e10f && m[2].half == 350.5f);
+    assert(!m[3].valid);            /* no range: not used */
+    assert(m[4].valid && m[4].mid == 2500.0f && m[4].half == 300.0f);
+    assert(glove_parse_calibration(LOAD FINGER_0 ", " FINGERS_1_TO_3 ", " FINGER_4 " }   ", m));
+
+    /* Anything incomplete or extra changes nothing. */
+    const char *bad[] = {
+        LOAD FINGER_0 ", " FINGERS_1_TO_3 ", " FINGER_4,                         /* cut off */
+        LOAD FINGER_0 ", " FINGERS_1_TO_3 " }",                                  /* four fingers */
+        LOAD FINGER_0 ", " FINGERS_1_TO_3 ", " FINGER_4 ", " FINGER_4 " }",      /* six */
+        LOAD "{ 1, 0.5, -0.45, 0.1, 2000 }, " FINGERS_1_TO_3 ", " FINGER_4 " }", /* five numbers */
+        LOAD "{ 1, 0.5, -0.45, 0.1, 2000, 400, 1 }, " FINGERS_1_TO_3 ", " FINGER_4 " }",
+        LOAD "{ 2, 0.5, -0.45, 0.1, 2000, 400 }, " FINGERS_1_TO_3 ", " FINGER_4 " }",   /* valid 0 or 1 */
+        LOAD "{ 1, 0.5x, -0.45, 0.1, 2000, 400 }, " FINGERS_1_TO_3 ", " FINGER_4 " }",
+        LOAD "{ 1, nan, -0.45, 0.1, 2000, 400 }, " FINGERS_1_TO_3 ", " FINGER_4 " }",
+        LOAD FINGER_0 ", " FINGERS_1_TO_3 ", " FINGER_4 " } x",                  /* something after */
+        "#define FLEX_CAL { " FINGER_0 ", " FINGERS_1_TO_3 ", " FINGER_4 " }",
+        "#calibrate",
+        "",
+    };
+    for (unsigned i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        m[0].a = 7.0f;
+        assert(!glove_parse_calibration(bad[i], m) && m[0].a == 7.0f);
+    }
+
+    /* Loading during a calibration ends it; the loaded curves are in use. */
+    glove_state_t s;
+    glove_init(&s);
+    glove_start_calibration(&s, FINGER_ALL_VALID);
+    glove_capture_point(&s);
+    assert(glove_parse_calibration(line, m));
+    glove_set_calibration(&s, m);
+    assert(s.mode == GLOVE_WAITING && !s.capturing && glove_calibrated(&s) == 0x15U);
+    assert(s.model[2].b == -1e10f);
+    assert(glove_follow(&s) && s.mode == GLOVE_FOLLOWING);
+    printf("PASS: calibration lines from the terminal load only when complete\n");
+}
+
 int main(void)
 {
+    test_load_line();
 #ifdef FLEX_CALIBRATION
     test_saved();
 #else

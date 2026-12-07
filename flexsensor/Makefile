@@ -111,6 +111,13 @@ FLEX_CAL_SAMPLES ?= 10
 FLEX_MIN_SPAN ?= 100
 # DEMO=glove smoothing, above 0 up to 1: lower is smoother but slower, 1 is off.
 FLEX_EMA_ALPHA ?= 0.5
+# DEMO=glove calibration built in, and followed at startup: a file in
+# calibration/glove/ (saved there by scripts/glove-terminal.py). The default is
+# main.h, or else the first file there by name. Set it to another file's name to
+# start with that one, or to none to start uncalibrated.
+FLEX_CALIBRATION_DIR=../calibration/glove
+FLEX_CALIBRATION_FILE ?= $(notdir $(firstword $(wildcard $(FLEX_CALIBRATION_DIR)/main.h) \
+                          $(sort $(wildcard $(FLEX_CALIBRATION_DIR)/*.h))))
 FLEX_SENSOR_ID ?= 2
 FLEX_ADC_GROUP ?= VADC_G0
 FLEX_ADC_CHANNEL ?= 0
@@ -124,6 +131,14 @@ DEFINES+=APP_GLOVE FLEX_CAL_LEVELS=$(FLEX_CAL_LEVELS) FLEX_CAL_SAMPLES=$(FLEX_CA
 DEFINES+=FLEX_MIN_SPAN=$(FLEX_MIN_SPAN) FLEX_EMA_ALPHA=$(FLEX_EMA_ALPHA)
 SOURCES+=../library/finger_packet.c
 INCLUDES+=../library
+ifneq ($(filter-out none,$(FLEX_CALIBRATION_FILE)),)
+ifeq ($(wildcard $(FLEX_CALIBRATION_DIR)/$(FLEX_CALIBRATION_FILE)),)
+$(error FLEX_CALIBRATION_FILE: no $(FLEX_CALIBRATION_FILE) in calibration/glove)
+endif
+# glove_track.c includes it as "glove/<name>", found through ../calibration.
+DEFINES+=FLEX_CALIBRATION_FILE='"glove/$(FLEX_CALIBRATION_FILE)"'
+INCLUDES+=../calibration
+endif
 # Float printing for the calibration line, and a bigger stack than the 2 KB default.
 DEMO_LDFLAGS=-u_printf_float -Wl,--defsym=stack_size=8192
 else ifeq ($(DEMO),flex-cal)

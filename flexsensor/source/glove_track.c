@@ -2,8 +2,13 @@
 
 #include "glove_track.h"
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
-#include "flex_calibration_saved.h"
+#ifdef FLEX_CALIBRATION_FILE
+/* The calibration to start with: "glove/<name>" from calibration/glove/, chosen in
+   flexsensor/Makefile. It holds a #define FLEX_CALIBRATION line. */
+#include FLEX_CALIBRATION_FILE
+#endif
 
 float glove_cal_closure(unsigned point)
 {
@@ -25,18 +30,62 @@ uint8_t glove_calibrated(const glove_state_t *state)
     return bits;
 }
 
+/* One finger of a calibration line: valid (1 or 0), a, b, d, mid, half. A curve
+   with no range is not used. */
+static flex_model_t saved_model(const float v[6])
+{
+    return (flex_model_t){ v[0] != 0.0f && v[5] > 0.0f, v[1], v[2], v[3], v[4], v[5] };
+}
+
 void glove_init(glove_state_t *state)
 {
     memset(state, 0, sizeof(*state));
     state->mode = GLOVE_WAITING;
 #ifdef FLEX_CALIBRATION
-    /* Each finger: valid (1 or 0), a, b, d, mid, half */
     static const float saved[GLOVE_FINGERS][6] = FLEX_CALIBRATION;
-    for (unsigned f = 0; f < GLOVE_FINGERS; f++) {
-        state->model[f] = (flex_model_t){ saved[f][0] != 0.0f && saved[f][5] > 0.0f,
-                                          saved[f][1], saved[f][2], saved[f][3], saved[f][4], saved[f][5] };
-    }
+    for (unsigned f = 0; f < GLOVE_FINGERS; f++) { state->model[f] = saved_model(saved[f]); }
 #endif
+}
+
+static const char *skip_spaces(const char *at)
+{
+    while (*at == ' ' || *at == '\t') { at++; }
+    return at;
+}
+
+/* Expects c after any spaces; returns the text after it, or NULL. */
+static const char *expect(const char *at, char c)
+{
+    at = skip_spaces(at);
+    return *at == c ? at + 1 : NULL;
+}
+
+bool glove_parse_calibration(const char *line, flex_model_t model[GLOVE_FINGERS])
+{
+    const size_t start = strlen(GLOVE_CAL_LINE);
+    if (strncmp(line, GLOVE_CAL_LINE, start) != 0) { return false; }
+    float v[GLOVE_FINGERS][6];
+    const char *at = expect(line + start, '{');
+    for (unsigned f = 0; f < GLOVE_FINGERS && at != NULL; f++) {
+        at = expect(at, '{');
+        for (unsigned i = 0; i < 6U && at != NULL; i++) {
+            char *end;
+            v[f][i] = strtof(at, &end);
+            at = end != at && isfinite(v[f][i]) ? expect(end, i < 5U ? ',' : '}') : NULL;
+        }
+        if (at != NULL && f + 1U < GLOVE_FINGERS) { at = expect(at, ','); }
+        if (at != NULL && v[f][0] != 0.0f && v[f][0] != 1.0f) { at = NULL; }
+    }
+    if (at != NULL) { at = expect(at, '}'); }
+    if (at == NULL || *skip_spaces(at) != '\0') { return false; }
+    for (unsigned f = 0; f < GLOVE_FINGERS; f++) { model[f] = saved_model(v[f]); }
+    return true;
+}
+
+void glove_set_calibration(glove_state_t *state, const flex_model_t model[GLOVE_FINGERS])
+{
+    for (unsigned f = 0; f < GLOVE_FINGERS; f++) { state->model[f] = model[f]; }
+    glove_stop(state);
 }
 
 bool glove_follow(glove_state_t *state)

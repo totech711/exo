@@ -5,7 +5,9 @@ hand board, which moves the five finger servos. Calibration runs on the boards:
 the hand makes poses, you copy each one with your hand and press **Enter** in the
 glove board's terminal. The glove board then fits one curve per finger, so
 neither the sensors nor the hand's linkage need to be linear. One F5 builds,
-flashes and starts both boards.
+flashes and starts both boards. Every calibration is saved as a file in
+`calibration/glove/` (tracked by Git), and the glove starts following the main
+one, `main.h`, without Enter; see [saved calibrations](#saved-calibrations).
 
 This replaces the PC-script flows for normal use. Those flows
 ([human-hand calibration](human-hand-calibration.md),
@@ -17,8 +19,8 @@ measurements.
 | | Hand board (root project) | Glove board (`flexsensor/`) |
 | --- | --- | --- |
 | Mode | `DEMO=fingers` | `DEMO=glove` (the default there) |
-| J-Link | 591215224 (the arm board) | 591215250 |
-| Serial port | `/dev/cu.usbmodem0005912152241` | `/dev/cu.usbmodem0005912152501` |
+| J-Link | 591215224 (the arm board) | 591215248 (since December 7, 2026; was 591215250) |
+| Serial port | `/dev/cu.usbmodem0005912152241` | `/dev/cu.usbmodem0005912152481` |
 | XBee | DOUT → **P5.1** (RX) | **P5.0** (TX) → DIN |
 
 Both XBee UARTs are USIC2 channel 0 at 9600 baud, 8N1, the same as the camera
@@ -70,7 +72,7 @@ Open both terminals, one tab each. The glove's is a small terminal that saves
 each calibration (see **Keeping it** below); it needs only Python 3:
 
 ```bash
-lsof -t /dev/cu.usbmodem0005912152501 | xargs kill; sleep 1; python3 scripts/glove-terminal.py
+lsof -t /dev/cu.usbmodem0005912152481 | xargs kill; sleep 1; python3 scripts/glove-terminal.py
 ```
 
 ```bash
@@ -80,8 +82,8 @@ lsof -t /dev/cu.usbmodem0005912152241 | xargs kill; sleep 1; screen /dev/cu.usbm
 Each command first quits any program still using that port, such as an old
 screen session, then opens it. The glove terminal works like screen: keys go to
 the board, Ctrl+C or Ctrl+] quits. If the board's USB disappears, it waits for
-it to come back. `screen /dev/cu.usbmodem0005912152501 115200` still works,
-without the saving.
+it to come back. `screen /dev/cu.usbmodem0005912152481 115200` still works,
+without the saving and loading.
 
 The glove terminal starts with "Glove: 5 flex sensors…" and the hand terminal
 with "Hand follows the glove…". Every key below goes to the **glove** terminal.
@@ -147,13 +149,13 @@ rest would fit. A flickering lead mixes zeros into every reading, and those
 mixed readings can still fit a curve that is wrong.
 
 **Previous curves.** A finger whose sensor read nothing keeps the curve it had
-before this calibration: from an earlier calibration since reset, or from
-`flex_calibration_saved.h`. "Nothing" means its reading barely changed (the
+before this calibration: from an earlier calibration since reset, a loaded
+file, or the one the board started with. "Nothing" means its reading barely changed (the
 thumb above), or a pose could not be used (the index above). Without an earlier
 curve the finger is not calibrated. A finger whose sensor did read but whose
 readings do not fit, like the ring finger here, did not match the hand, and its
 old curve is dropped; its reading at every pose is shown. After a reset (every
-F5) only the saved line's curves are there to keep.
+F5) only the startup file's curves are there to keep.
 
 If a sensor moves while a pose is being saved, the board names it: "Saved, but
 the index sensor varied by 1700 counts: the finger moved or a wire is loose.
@@ -171,19 +173,50 @@ again and match the hand more carefully.
 
 **Keeping it.** The calibration is used as soon as it finishes. After every
 calibration (all fingers, one finger, or accepted with **a**) the board prints
-a `#define FLEX_CALIBRATION { … }` line with all five curves.
-`scripts/glove-terminal.py` writes that line at the end of
-`flexsensor/include/flex_calibration_saved.h`, replacing the previous one, and
-says "Saved to …". Every F5 rebuilds the glove firmware, so the next run starts
-with that calibration, and kept curves have something to fall back on. With
-screen, paste the line there yourself. A failed calibration prints no line and
-saves nothing. To start uncalibrated, delete the line (**u** drops the
-calibration only until reset). Calibrate again after moving a sensor or
-changing a divider resistor.
+a `#define FLEX_CALIBRATION { … }` line with all five curves, and
+`scripts/glove-terminal.py` saves it as a new file; see below. A failed
+calibration prints no line and saves nothing. Calibrate again after moving a
+sensor or changing a divider resistor.
+
+## Saved calibrations
+
+Calibrations are kept in `calibration/glove/`, one file each, tracked by Git
+(commit them like code). The glove terminal names them:
+
+- `main.h` for the first one, when the folder has no calibration yet.
+- After that, the time it was saved, such as `2026-12-07_15-42-10.h`. Every
+  calibration gets a new file, one finger (**1**–**5**) included; none is
+  replaced.
+
+**Startup.** Each F5 builds the glove firmware with `main.h`, or if there is
+none, the first file by name (the oldest). The board then follows it right
+away, without Enter: "Calibration calibration/glove/main.h (thumb index middle
+ring pinky): following". To start with a newer calibration, copy it over
+`main.h` and press F5:
+
+```bash
+cp calibration/glove/2026-12-07_15-42-10.h calibration/glove/main.h
+```
+
+To build with another file for one run, set `FLEX_CALIBRATION_FILE` in
+`flexsensor/Makefile` to its name (or `none` to start uncalibrated).
+
+**Loading one while running.** In the glove terminal press **l**. It lists the
+saved files, numbered, and marks the one the board starts with. Type a name
+(`.h` optional) or its number and press Enter; Esc or an empty line cancels.
+The terminal sends that calibration to the board, which uses it and starts
+following: "Calibration loaded… Following". It lasts until the next reset;
+startup still uses `main.h`. **l** stays in the terminal, so it never reaches
+the board.
+
+With screen instead of the glove terminal, nothing is saved or loaded: copy the
+printed line into a new file in `calibration/glove/` yourself. Typing or pasting
+a whole calibration line and Enter loads it the same way.
 
 ## Follow
 
-Press **Enter**. The glove sends each calibrated finger's closure (0 open to 1000
+With a calibration at startup the glove follows from the start; otherwise, or
+after calibrating or **s**, press **Enter**. The glove sends each calibrated finger's closure (0 open to 1000
 closed) every 50 ms, smoothed with an EMA. The hand moves each finger toward its
 target at up to 200% of its travel per second. The glove status line shows the raw
 readings and what is sent, for example `-> hand closed % T12 I30 M28 R-- P25`.

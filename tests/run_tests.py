@@ -118,11 +118,16 @@ with tempfile.TemporaryDirectory(prefix="exo-servo-test-") as directory:
         subprocess.run([str(executable)], check=True)
 
     executable = Path(directory) / "test_glove_loop"
-    subprocess.run(compiler + [
-        "-std=gnu99", "-Wall", "-Wextra", "-Werror", *glove_includes,
-        *glove_sources, str(root / "tests/test_glove_loop.c"), "-o", str(executable), "-lm",
-    ], check=True)
-    subprocess.run([str(executable)], check=True)
+    # As flexsensor/Makefile builds it with a file from calibration/glove/
+    calibration = Path(directory) / "calibration"
+    (calibration / "glove").mkdir(parents=True)
+    (calibration / "glove" / "test.h").write_text(f"#define FLEX_CALIBRATION {saved}\n")
+    for settings in [[], ['-DFLEX_CALIBRATION_FILE="glove/test.h"', "-I", str(calibration)]]:
+        subprocess.run(compiler + [
+            "-std=gnu99", "-Wall", "-Wextra", "-Werror", *settings, *glove_includes,
+            *glove_sources, str(root / "tests/test_glove_loop.c"), "-o", str(executable), "-lm",
+        ], check=True)
+        subprocess.run([str(executable)], check=True)
 
     subprocess.run(["python3", "-m", "unittest", "-q", str(root / "tests/test_dual_debug_setup.py")], check=True)
     subprocess.run(["python3", "-m", "unittest", "-q", str(root / "tests/test_glove_terminal.py")], check=True)

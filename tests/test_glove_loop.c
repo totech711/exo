@@ -35,8 +35,9 @@ static finger_parser_t parser;
 
 /* What happens, chosen by each test. */
 static const char *keys;
-static uint32_t key_ms[40];
+static uint32_t key_ms[800];
 static unsigned keys_used;
+static bool terminal_irq_enabled;
 /* Sensor faults: finger f reads value from from_ms until to_ms. 3000 is a
    sensor stuck at one value; 5 a flex lead off (the resistor pulls to 0). */
 static struct { uint32_t from_ms, to_ms, value; } fault[GLOVE_FINGERS];
@@ -79,10 +80,19 @@ static int test_printf(const char *format, ...)
 }
 
 bool glove_clock_init(void) { return true; }
+/* A key is received once its time comes. */
+static bool key_due(void) { return keys != NULL && keys[keys_used] != '\0' && ms_now() >= key_ms[keys_used]; }
+
 uint32_t glove_clock_ms(void)
 {
     now_us += 100U;
     if (now_us >= end_us) { longjmp(finished, 1); }
+    if (terminal_irq_enabled && key_due()) {
+        /* The terminal UART holds a byte: its receive interrupt runs. */
+        test_terminal_uart.RBUFSR = USIC_CH_RBUFSR_RDV0_Msk;
+        test_terminal_receive_handler();
+        assert(test_terminal_uart.RBUFSR == 0U);
+    }
     return ms_now();
 }
 
@@ -118,14 +128,21 @@ bool glove_adc_read(uint32_t raw[GLOVE_FINGERS])
     return true;
 }
 
-uint32_t XMC_UART_CH_GetStatusFlag(XMC_USIC_CH_t *uart)
-{
-    assert(uart == &test_terminal_uart);
-    return keys != NULL && keys[keys_used] != '\0' && ms_now() >= key_ms[keys_used] ?
-           XMC_UART_CH_STATUS_FLAG_RECEIVE_INDICATION : 0U;
-}
 void XMC_UART_CH_ClearStatusFlag(XMC_USIC_CH_t *uart, uint32_t flags) { (void)uart; (void)flags; }
-uint16_t XMC_UART_CH_GetReceivedData(XMC_USIC_CH_t *uart) { (void)uart; return (uint16_t)keys[keys_used++]; }
+uint16_t XMC_UART_CH_GetReceivedData(XMC_USIC_CH_t *uart)
+{
+    assert(uart == &test_terminal_uart && key_due());
+    const char key = keys[keys_used++];
+    test_terminal_uart.RBUFSR = key_due() ? USIC_CH_RBUFSR_RDV0_Msk : 0U;    /* every due key at once */
+    return (uint16_t)key;
+}
+void NVIC_SetPriority(int irq, unsigned priority) { (void)irq; (void)priority; }
+void NVIC_EnableIRQ(int irq)
+{
+    assert(irq == CYBSP_DEBUG_UART_RECEIVE_EVENT_IRQN);
+    terminal_irq_enabled = true;
+}
+void NVIC_DisableIRQ(int irq) { (void)irq; assert(0); }
 void XMC_UART_CH_Transmit(XMC_USIC_CH_t *uart, uint16_t data) { (void)uart; (void)data; assert(0); }
 
 static void run(uint32_t until_ms)
@@ -133,6 +150,8 @@ static void run(uint32_t until_ms)
     now_us = 0;
     end_us = (uint64_t)until_ms * 1000U;
     packet_count = keys_used = 0;
+    terminal_irq_enabled = false;
+    rx_head = rx_tail = 0;
     output_length = 0;
     output[0] = '\0';
     finger_parser_reset(&parser);
@@ -177,8 +196,30 @@ static uint32_t calibrate_and_follow(void)
     return key_ms[FLEX_CAL_POINTS + 1U];
 }
 
+/* The same key at time ms for each character of text. */
+static void type_at(uint32_t ms, const char *text)
+{
+    keys = text;
+    for (size_t i = 0; text[i] != '\0'; i++) {
+        assert(i < sizeof(key_ms) / sizeof(key_ms[0]));
+        key_ms[i] = ms;
+    }
+}
+
 int main(void)
 {
+#ifdef FLEX_CALIBRATION_FILE
+    /* Built with a calibration file: it follows from the start, without Enter. */
+    run(2000);
+    assert(strstr(output, "Calibration calibration/glove/test.h (thumb middle pinky): following, the hand "
+                          "copies your fingers. s = stop"));
+    assert(packet_count >= 38U);
+    for (unsigned i = 0; i < packet_count; i++) { assert(packets[i].p.valid == 0x15U); }
+    assert(strstr(output, "-> hand closed % T") && strstr(output, " I-- "));
+    printf("PASS: glove loop built with a calibration file follows it from startup\n");
+    return 0;
+#endif
+
     /* Packets every 50 ms; nothing valid before calibrating. */
     run(3000);
     assert(packet_count >= 58U && packet_count <= 60U);
@@ -186,7 +227,9 @@ int main(void)
         assert(packets[i].t - packets[i - 1U].t == 50U && packets[i].p.seq == (uint8_t)(packets[i - 1U].p.seq + 1U));
         assert(packets[i].p.valid == 0U);
     }
-    assert(strstr(output, "Not calibrated. c = calibrate, 1-5 = calibrate one finger (1 thumb .. 5 pinky), s = stop") && strstr(output, "press c to calibrate"));
+    assert(strstr(output, "Not calibrated: calibration/glove/ had no calibration when this was built. c = calibrate, "
+                          "1-5 = calibrate one finger (1 thumb .. 5 pinky), s = stop") &&
+           strstr(output, "press c to calibrate"));
 
     /* Enter before calibrating says so. */
     keys = "\r";
@@ -237,6 +280,31 @@ int main(void)
             assert(fabsf(flex_closure(&m, sense(&sensors[f], hand_degrees(c))) - (float)c) < 0.06f);
         }
     }
+
+    /* That line, sent back as the terminal does to load a saved calibration, is
+       used at once: the hand follows without Enter. Its letters are not keys. */
+    static char load_keys[LINE_SIZE + 2U];
+    const size_t line_length = (size_t)(strchr(line, '\n') - line);
+    assert(line_length < LINE_SIZE);
+    memcpy(load_keys, line, line_length);
+    memcpy(&load_keys[line_length], "\r", 2U);
+    type_at(500, load_keys);
+    user_moves_ms = 0;
+    run(6000);
+    assert(all_near(0, 500, 0, 0.0, FINGER_CLOSED));
+    assert(strstr(output, "Calibration loaded. Calibrated fingers: thumb index middle ring pinky.\n"
+                          "Following: the hand copies your fingers. s = stop, c = calibrate again.\n"));
+    assert(all_near(1100, 3000, FINGER_ALL_VALID, 0.3, 60));
+    assert(all_near(3600, 6000, FINGER_ALL_VALID, 0.8, 60));
+    assert(!strstr(output, "Calibration: the hand") && !strstr(output, "Stopped") && !strstr(output, "dropped"));
+
+    /* Anything else starting with # loads nothing; its letters are not keys either. */
+    type_at(500, "#calibrate\r");
+    run(1500);
+    assert(strstr(output, "Not loaded: that is not a complete calibration line. The calibration in use stays."));
+    assert(!strstr(output, "Calibration: the hand") && all_near(0, 1500, 0, 0.0, FINGER_CLOSED));
+    user_moves_ms = follow_ms;
+    calibrate_and_follow();             /* back to the key times the next tests use */
 
     /* The index sensor's lead connects only before pose 12: the status line names it
        while it reads 0, and its readings are shown because they fit no curve. */
