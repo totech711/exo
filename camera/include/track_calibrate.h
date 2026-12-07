@@ -35,6 +35,14 @@ bool track_fit_camera(const float point[][3], const float pixel[][2], unsigned c
    behind the camera. */
 bool track_project(const float matrix[12], const float point[3], float pixel[2]);
 
+/* One camera's view of a point at a known distance from center: on the camera's
+   line of sight through pixel, distance from center, on the camera's side (the
+   nearer of the two such points). If the line passes farther from center than
+   that, the point of the line nearest to center. Returns false if the point is
+   behind the camera. */
+bool track_on_sphere(const float m[12], const float pixel[2], const float center[3], float distance,
+                     float point[3]);
+
 /* Arm position from both cameras' pixels: the place whose pixels are nearest to
    the seen ones. mismatch_px (may be NULL) is how far, in pixels, the seen pixels
    are from that place's pixels in both cameras together. It is near zero when

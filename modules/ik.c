@@ -213,7 +213,9 @@ static void print_help(bool polar_mode)
     }
 }
 
-static bool move_to(kin_polar_t target)
+/* turned: the hand at roll and pitch from palm down (kin_solve_hand), as when
+   following the cameras; otherwise level, as in the IK terminal. */
+static bool move_hand_to(kin_polar_t target, bool turned, float roll_deg, float pitch_deg)
 {
     float x, y, z;
     kin_polar_to_cartesian(target, &x, &y, &z);
@@ -236,7 +238,10 @@ static bool move_to(kin_polar_t target)
     kin_units_t units;
     kin_hand_t hand;
     kin_hand_orientation_t preferred = hand_orientation_known ? hand_orientation : KIN_HAND_FORWARD;
-    kin_status_t status = kin_solve_level_preferred(target, preferred, &joints, &units, &hand);
+    kin_status_t status = turned ?
+        kin_solve_hand(target, preferred, roll_deg, (float)(ARM_HAND_PALM_DOWN_PITCH_DEG) + pitch_deg,
+                       &joints, &units, &hand) :
+        kin_solve_level_preferred(target, preferred, &joints, &units, &hand);
     if (status != KIN_OK) {
         print("rejected: %s\n", kin_status_text(status));
         if (status == KIN_TOO_FAR || status == KIN_TOO_CLOSE) {
@@ -260,9 +265,14 @@ static bool move_to(kin_polar_t target)
     print_tenths(to_deg(hand.wrist.angle));
     print(" deg\n");
 
-    print("hand orientation: %s (palm down)%s\n",
-          hand.orientation == KIN_HAND_BACKWARD ? "backward" : "forward",
-          hand_orientation_known && hand.orientation != hand_orientation ? "; switching orientation" : "");
+    if (turned) {
+        print("hand: palm down turned %ld, tilted %ld deg (servo 3 at %ld from level)\n", lroundf(roll_deg),
+              lroundf(pitch_deg), lroundf((float)(ARM_HAND_PALM_DOWN_PITCH_DEG) + pitch_deg));
+    } else {
+        print("hand orientation: %s (palm down)%s\n",
+              hand.orientation == KIN_HAND_BACKWARD ? "backward" : "forward",
+              hand_orientation_known && hand.orientation != hand_orientation ? "; switching orientation" : "");
+    }
     const uint8_t ids[] = {ARM_BASE_ID, ARM_SHOULDER_ID, ARM_ELBOW_ID, ARM_WRIST_ID, ARM_ROLL_ID};
     const uint16_t targets[] = {units.value[KIN_BASE], units.value[KIN_SHOULDER], units.value[KIN_ELBOW], hand.wrist.units, hand.roll_units};
     uint16_t duration = 1U;
@@ -312,12 +322,38 @@ bool ik_init(void)
            servo_set_torque(ARM_UART_HW, ARM_ROLL_ID, true);
 }
 
+static bool move_to(kin_polar_t target)
+{
+    return move_hand_to(target, false, 0.0f, 0.0f);
+}
+
 bool ik_move_to_xyz(float x, float y, float z)
 {
     return move_to(kin_cartesian_to_polar(x, y, z));
 }
 
+bool ik_move_to_pose(float x, float y, float z, float roll_deg, float pitch_deg)
+{
+    return move_hand_to(kin_cartesian_to_polar(x, y, z), true, roll_deg, pitch_deg);
+}
+
+/* One step with the hand turned roll_deg and tilted pitch_deg from level. */
+static ik_step_t step_to(float x, float y, float z, float roll_deg, float pitch_deg,
+                         uint16_t period_ms, uint16_t move_ms);
+
 ik_step_t ik_step_to_xyz(float x, float y, float z, uint16_t period_ms, uint16_t move_ms)
+{
+    return step_to(x, y, z, 0.0f, 0.0f, period_ms, move_ms);
+}
+
+ik_step_t ik_step_to_pose(float x, float y, float z, float roll_deg, float pitch_deg,
+                          uint16_t period_ms, uint16_t move_ms)
+{
+    return step_to(x, y, z, roll_deg, (float)(ARM_HAND_PALM_DOWN_PITCH_DEG) + pitch_deg, period_ms, move_ms);
+}
+
+static ik_step_t step_to(float x, float y, float z, float roll_deg, float pitch_deg,
+                         uint16_t period_ms, uint16_t move_ms)
 {
     const uint8_t ids[] = {ARM_BASE_ID, ARM_SHOULDER_ID, ARM_ELBOW_ID, ARM_WRIST_ID, ARM_ROLL_ID};
     for (unsigned joint = 0; joint < 5U; ++joint) {
@@ -328,8 +364,8 @@ ik_step_t ik_step_to_xyz(float x, float y, float z, uint16_t period_ms, uint16_t
     kin_joints_t joints;
     kin_units_t units;
     kin_hand_t hand;
-    if (kin_solve_level_preferred(kin_cartesian_to_polar(x, y, z), hand_orientation,
-                                  &joints, &units, &hand) != KIN_OK ||
+    if (kin_solve_hand(kin_cartesian_to_polar(x, y, z), hand_orientation, roll_deg, pitch_deg,
+                       &joints, &units, &hand) != KIN_OK ||
         hand.orientation != hand_orientation) {
         return IK_STEP_REJECTED;
     }

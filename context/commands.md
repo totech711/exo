@@ -88,33 +88,70 @@ and choose `exo.local.code-workspace`.
 Use a separate Mac terminal tab for each board (115200 baud). Open both before
 launching so you can see the startup messages.
 
-Arm board (`DEMO=track` messages, or typed `DEMO=ik` targets):
+Each command first quits any program still using that board's port, such as an
+old `screen` session in another tab, a closed tab or a detached session. Then it
+opens the port. If nothing is using the port, the first part does nothing.
+
+**Tab 1, arm board** (probe 591215250 since December 6, 2026; `DEMO=track`
+messages, or typed `DEMO=ik` targets). It only prints status, so `screen` is
+enough:
 
 ```sh
-screen /dev/cu.usbmodem0005912152241 115200
+lsof -t /dev/cu.usbmodem0005912152501 | xargs kill; sleep 1; screen /dev/cu.usbmodem0005912152501 115200
 ```
 
-Pixy camera board (**c** calibrates: the arm visits 18 points and you match each
-one with the band and **Enter**. Then **Enter** follows. Not calibrated, **Enter**
-sets the origin and moves the arm to home. **s** stops):
+**Tab 2, Pixy camera board** (probe 591214369). Run it from the repository
+folder. `scripts/camera-terminal.py` works like `screen` and also saves each
+completed calibration (see below). Quit it with **Ctrl+C**:
 
 ```sh
-screen /dev/cu.usbmodem0005912143691 115200
+lsof -t /dev/cu.usbmodem0005912143691 | xargs kill; sleep 1; python3 scripts/camera-terminal.py
 ```
+
+Then launch **Exo: Arm + Camera** from `exo.dual.local.code-workspace` with F5.
+Flash both boards from the same branch: the XBee packet between them carries
+roll and pitch, so both need matching firmware.
+
+### Camera board keys
 
 Click the Pixy tab before pressing a key. Clear the area around the arm before
 calibrating, following or setting the origin.
 
+| Key | What it does |
+| --- | --- |
+| **c** | Full calibration: the arm visits 18 points; at each one put the band where the arm is, hold still and press **Enter**. Then the 8 hand poses for roll and pitch. |
+| **o** | Hand poses only (roll and pitch). Keeps the camera calibration, which it needs, so run **c** at least once first. |
+| **Enter** | While calibrating, saves the point or pose. Otherwise follows; when not calibrated, sets the origin and moves the arm to home. |
+| **b** | Back one point or pose. |
+| **a** | Keeps the calibration with the point it just flagged, as it is. |
+| **s** | Stops. A stopped calibration keeps the previous one. |
+| **u** | Drops the camera calibration (back to the hand frame settings). |
+
+### Saving the calibration
+
+A finished **c** prints a `#define TRACK_CALIBRATION …` line and a finished **o**
+prints `#define TRACK_ORIENT_CALIBRATION …`. `scripts/camera-terminal.py` writes
+each into `camera/include/track_calibration.h`, replacing the old line of the
+same kind and keeping the other. The next F5 rebuilds the camera firmware, so it
+starts calibrated. A stopped or failed calibration prints no line, so the saved
+one stays. Other options: `--port` for a different camera port, `--no-save` for a
+terminal only.
+
+### Quitting and finding the ports
+
 Quit `screen` with **Ctrl-A**, then **K**, then **Y**. Closing a terminal does not
 stop the arm.
 
-These device names are for our two boards. List the connected ports with:
+These device names are for our two boards: each is `/dev/cu.usbmodem000`, the
+board's J-Link probe number, then `1`. After moving to another board, find its
+probe number with `ShowEmuList` in J-Link Commander. List the connected ports with:
 
 ```sh
 ls /dev/cu.usbmodem*
 ```
 
-If a port is busy, only one program can use it at a time. Find that program with:
+Only one program can use a port at a time. The commands above free it first.
+To see what is using a port without quitting it:
 
 ```sh
 lsof /dev/cu.usbmodem*

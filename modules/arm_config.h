@@ -49,6 +49,16 @@
 /* Palm-down roll for the two horizontal hand-pitch orientations. */
 #define ARM_HAND_FORWARD_ROLL_DEG  0.0f
 #define ARM_HAND_BACKWARD_ROLL_DEG 180.0f
+/* How far servo 3 tilts the hand from level for palm down (degrees, + = up,
+   - = down), when following the cameras (DEMO=track); the hand's roll and pitch
+   are measured from palm down. 0 for the robotic hand as mounted since
+   December 6, 2026: palm parallel to servo 2's axis, palm down when level and
+   servo 2 is at ARM_HAND_FORWARD_ROLL_DEG. Servo 2 then turns the hand like a
+   forearm. A hand whose palm faces along servo 2's axis would need -90, and
+   servo 2 could then only spin it about the palm (context/dual-board-debug.md). */
+#ifndef ARM_HAND_PALM_DOWN_PITCH_DEG
+#define ARM_HAND_PALM_DOWN_PITCH_DEG 0.0f
+#endif
 
 #define ARM_BASE_UNITS_FORWARD 500.0f
 #define ARM_BASE_UNITS_MIN     0U

@@ -112,6 +112,10 @@ ARM_POSITION_A ?= 0
 ARM_POSITION_B ?= 1000
 # DEMO=track ignores arm target changes smaller than this (mm).
 TRACK_DEADBAND_MM ?= 2
+# DEMO=track: servo 3 tilt from level for palm down (- = down). 0 for the hand
+# mounted with its palm parallel to servo 2's axis (palm down when level);
+# -90 for a hand whose palm faces along that axis.
+ARM_HAND_PALM_DOWN_PITCH_DEG ?= 0
 # DEMO=track moves in steps this long (20..200 ms) and checks for a new target
 # before each one. Times ARM_SPEED_DEG_S, it must be at least 400.
 TRACK_STEP_MS ?= 50
@@ -141,6 +145,7 @@ DEFINES+=TRACK_STEP_MS=$(TRACK_STEP_MS) TRACK_STEP_OVERLAP_MS=$(TRACK_STEP_OVERL
 else ifeq ($(DEMO),track)
 DEFINES+=APP_TRACK ARM_UART_HW=$(ARM_UART) ARM_SPEED_DEG_S=$(ARM_SPEED_DEG_S) TRACK_DEADBAND_MM=$(TRACK_DEADBAND_MM)
 DEFINES+=TRACK_STEP_MS=$(TRACK_STEP_MS) TRACK_STEP_OVERLAP_MS=$(TRACK_STEP_OVERLAP_MS) TRACK_LINK_HOLD_MS=$(TRACK_LINK_HOLD_MS)
+DEFINES+=ARM_HAND_PALM_DOWN_PITCH_DEG=$(ARM_HAND_PALM_DOWN_PITCH_DEG)
 else ifeq ($(DEMO),ik)
 DEFINES+=APP_IK_TEST ARM_UART_HW=$(ARM_UART) ARM_SPEED_DEG_S=$(ARM_SPEED_DEG_S)
 ifeq ($(IK_INPUT_MODE),polar)

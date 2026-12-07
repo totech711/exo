@@ -1,11 +1,17 @@
 # Hand tracking with colored markers
 
-Plan agreed by the team on November 30, 2026. **Position control (INFO1) now uses
-the wrist band** (all seven colors by default): each camera estimates the band center from any
-colors it sees, and the arm follows it with `DEMO=track`. See
+**Position control (INFO1) works with the wrist band**: each camera estimates
+the band center from the colors it sees, and the arm follows it with
+`DEMO=track`. See
 [camera-to-arm tracking](dual-board-debug.md#camera-to-arm-tracking-over-xbee).
-This does not use the per-ball triangulation below. Roll and pitch are not
-implemented.
+
+**Hand orientation is implemented** (December 5, 2026; not yet run on the
+boards). Five balls around the wrist give forearm roll for servo 2. Two balls at
+the middle finger's knuckle, one above and one below, give hand pitch for
+servo 3. **c** calibrates them after the camera points, **o** alone; see
+[hand orientation](dual-board-debug.md#hand-orientation-servo-2-roll-servo-3-pitch)
+for the steps. This replaces the November 30 plan of four wrist balls, two
+knuckle patches and an optional fifth wrist ball.
 
 ## Current colors — confirmed December 1, 2026
 
@@ -13,129 +19,138 @@ implemented.
 | --- | --- | --- | --- | --- | --- | --- |
 | Red | Orange | Yellow | Green | Cyan | Blue | Violet |
 
-**These replace the signature numbers in the original plan below.** Where each
-color sits on the band has not been recorded. Some background is detected as green
-or blue; see [fixing false colors](dual-board-debug.md#fixing-false-green-or-blue).
+The band now uses S1, S2, S3, S4 and S6 (`TRACK_COLORS` in `camera/Makefile`);
+S5 and S7 are the knuckle balls. Some background is detected as green or blue;
+see [fixing false colors](dual-board-debug.md#fixing-false-green-or-blue).
 
-## Goal
+## Markers
 
-Two Pixy2 cameras watch colored markers on the user's glove and derive three
-values for the robotic arm:
-
-| Value | Robot output | Source markers |
+| Marker | Where | Used for |
 | --- | --- | --- |
-| Hand position (x, y, z) | IK target for the wrist axis (servos 6, 5, 4) | Wrist band |
-| Forearm roll | Servo 2 rotation | Wrist band (knuckle patches as backup) |
-| Wrist pitch | Servo 3, as an offset from the current auto-level angle | Wrist band and knuckle patches |
+| Wrist 1–5 | Evenly around the wrist band, 72° apart | Position (band center) and roll (servo 2) |
+| Joint, top | Back of the hand, on the middle finger's knuckle | Pitch (servo 3) |
+| Joint, bottom | Palm side, directly below the top ball | Pitch (servo 3) |
 
-## Markers and color signatures
+**Why two joint balls.** At most hand angles a camera sees only one side of the
+knuckle: the back of the hand when the palm is down, the palm when it turns up
+or toward a camera. With a ball on each side, at least one is usually in view,
+and pitch can be calculated from either.
 
-A Pixy2 stores up to 7 taught color signatures (S1–S7) per camera. Colors are
-taught on each camera with PixyMon and saved in that camera's flash; they are
-not defined in our code. Teach the same assignment on both cameras.
+**The knuckle** is where the middle finger meets the hand (confirmed December 5,
+2026). Keep both balls on the knuckle itself, not on the finger: bending the
+finger would move them, and the pitch calculation would read that as the whole
+hand tilting.
 
-Every marker has its own color, so the firmware knows which marker it is
-seeing and can match the same marker across both cameras.
+**Colors.** Seven markers use all seven signatures, one color each. So the
+cameras know which marker they see and can match the same marker in both images.
+The defaults in `camera/Makefile`:
 
-Original plan (signature numbers are out of date):
+| Wrist balls (`TRACK_COLORS`) | Knuckle, top (`TRACK_KNUCKLE_TOP`) | Knuckle, bottom (`TRACK_KNUCKLE_BOTTOM`) |
+| --- | --- | --- |
+| S1 red, S2 orange, S3 yellow, S4 green, S6 blue | S5 cyan | S7 violet |
 
-| Marker | Location | Color | Signature |
-| --- | --- | --- | --- |
-| Wrist 1 | Back of wrist (top) | Yellow | S1 |
-| Wrist 2 | Thumb side | Blue | S2 |
-| Wrist 3 | Palm side | Green | S3 |
-| Wrist 4 | Pinky side | Magenta / hot pink | S4 |
-| Knuckles, back | One patch across the back of the knuckles | Cyan | S5 |
-| Knuckles, palm | One small flat patch on the palm-side knuckles | Red | S6 |
-| Spare | Optional fifth wrist ball (see below) | Orange or violet | S7 |
+The order of the wrist balls around the band does not matter: orientation
+calibration learns where each one sits. When placing and choosing colors:
 
-- Wrist balls are evenly spaced around the band; going around, neighbors differ
-  strongly in hue so touching balls are not confused.
-- Each knuckle patch is a single blob, so it uses one object slot per camera.
-  Separate balls of the same color must touch to read as one blob.
-  `PIXY_MAX_BLOCKS` (15 objects per camera) must cover all visible markers and any
-  background objects of listed colors. PixyMon's Max blocks settings also limit this.
-- Knuckle patches sit on the knuckles themselves, not on the finger segments,
-  so gripping does not move them.
-- Avoid colors near skin tone. Red on the palm is the main risk: test it against
-  the bare hand in PixyMon. If it matches skin, use a deeper red/crimson, or
-  reuse a wrist color and tell it apart by position (it is always about 8 cm
-  farther along the hand than the wrist center).
+- Going around the wrist, neighbors should differ strongly in hue, so that
+  touching balls are not confused. Red–orange is a poor pair of neighbors; one
+  order that works with these five is red, green, orange, blue, yellow.
+- The two knuckle balls are about 3 cm apart, so their colors must also be easy
+  to tell apart. Test cyan against violet, and both against the bare hand, in
+  PixyMon. Keep skin-like reds and oranges off the knuckle balls.
+- A knuckle color must not be a band color: the build stops if it is. Otherwise
+  the knuckle balls would pull the band center toward the fingers.
 - Prefer saturated felt pom-poms or foam over dyed cotton, which tends to be
-  pale. Teach and test colors under the demo lighting.
+  pale. Teach and test the colors under the demo lighting, on both cameras.
+- To track the position only, set both knuckle colors to `none`: roll and pitch
+  are then off, **c** calibrates the points only, and there is no **o**.
 
-### Optional fifth wrist ball (S7)
+**Size.** The cameras sit about 600 mm from the hand (`TRACK_DIST_A_MM`,
+`TRACK_DIST_B_MM`). At that distance a 2 cm ball is about 9 pixels wide and a
+1.5 cm ball about 7, above the 4-pixel minimum (`TRACK_MIN_SIZE_PX`). The joint
+balls must be small enough to stay on the joint, so about 1.5–2 cm.
 
-Added only if testing shows roll is too noisy or drops out at some angles.
-Roll is computed continuously, so the extra ball adds redundancy (usually three
-wrist balls in view instead of two), not finer steps. The seventh hue (orange or
-violet) is the hardest to separate from its neighbors and leaves no spare
-signature, so check it against red/yellow (orange) or blue/magenta (violet) first.
-If added, the wrist order becomes yellow, blue, orange, green (palm side),
-magenta.
+**Objects per camera.** Seven markers plus any background objects of the same
+colors must fit in `PIXY_MAX_BLOCKS` (15 per camera). PixyMon's Max blocks
+settings also limit this.
 
-## Computing each value
+## How it works
 
-**Position.** Each camera reports 2D pixel centers (x 0–315, y 0–207). Place the
-cameras at roughly right angles (for example one facing the user, one from the
-side). Calibrate the pixel-to-mm mapping by holding a marker at 10–20 measured
-points and fitting, since the pixel scale depends on distance from each camera.
-Triangulate each wrist ball that both cameras see and fit the band center.
-Averaging only the visible balls biases the center toward the camera by up to
-the wrist radius (2–3 cm). The human range of motion is scaled and clamped to
-the arm's reach (type `?` in the arm terminal for limits).
+The code is in `camera/source/hand_orient.c` (the angles and the fit) and
+`camera/source/hand_track.c` (locating the balls, the poses and following). It
+needs the camera calibration, which gives each camera a model from arm
+millimeters to pixels.
 
-**Roll (servo 2).** Seen face-on, the wrist balls form a circle; roll is the
-angle of a known color around the circle's center. Seen from the side, each
-ball's sideways image offset is about `R * sin(ball angle - roll)`; two visible
-balls solve for roll. When both knuckle patches are visible, the line from the
-palm patch to the back patch gives the hand's palm direction and a second roll
-estimate. Human forearm roll is about ±80°; clamp it to servo 2's range.
+**Locating each ball.** Each camera reports where it sees each color near the
+band. A ball both cameras see is located from both (`track_triangulate`). A ball
+only one camera sees is placed on that camera's line of sight at the ball's
+distance from the band center (`track_on_sphere`). The distances (band center to
+the wrist balls, to the top and to the bottom knuckle ball) are learned during
+orientation calibration from the times both cameras saw the ball, and saved. So
+after that, each ball needs to face only one camera, which is the point of having
+a ball on each side of the knuckle.
 
-**Pitch (servo 3).** Do not use the apparent wrist-to-knuckle distance in one
-camera: bending up and down look the same, and distance and roll also change it.
-Instead triangulate the knuckle center in 3D and take the elevation angle of the
-wrist-to-knuckle line. That is pitch relative to horizontal, which becomes an
-offset from the existing auto-level wrist angle (`wrist = -(shoulder + elbow)`).
-If only one knuckle patch is visible, correct for half the hand's thickness
-(about 1.5 cm) using the roll estimate. If both are visible, use their midpoint.
+**Roll (servo 2).** Looking forward along the arm (+x), each wrist ball's angle
+around the band center, from straight up. Calibration learns each ball's angle
+with the palm down and how far the angles move per degree the arm's hand turns
+(the gain: about 1, or about −1 if you mirror the arm). Each ball in view then
+gives a roll; with three or more, the middle one is used, so one misread ball
+does not move it.
+
+**Pitch (servo 3).** The angle above horizontal of the line from the band center
+to a knuckle ball. Calibration learns each knuckle ball's angle with the hand
+level (the top one is a little above the line to the knuckle, the bottom one a
+little below) and the gain. Turning the hand moves the two balls around the
+knuckle: palm down the top one is above it, turned 90° beside it, palm up below
+it. The measured roll corrects for that. With both balls in view, the two
+results are averaged.
+
+**On the arm.** The packet (`library/track_packet.h`, now 11 bytes) carries roll
+and pitch in tenths of a degree, each with a flag bit when it was measured. The
+arm keeps the last ones while they are left out. The robotic hand is mounted
+with its palm parallel to servo 2's axis, so palm down is the level hand, servo 2
+turns it like a forearm and servo 3 tilts it like a wrist (see
+[mounting the robotic hand](dual-board-debug.md#hand-orientation-servo-2-roll-servo-3-pitch)).
+The arm adds roll to servo 2's palm-down position and pitch to servo 3's level
+angle (`kin_solve_hand` in `modules/kinematics.c`), limited to each servo's
+range, at the joint speed limit (`ARM_SPEED_DEG_S`). Changes under 2° are ignored. Servo 2's palm-down position
+(0°) is at the end of its travel, so it turns only one way, up to about 236°.
+Only the forward hand orientation is turned and tilted; the backward one stays
+level and palm down.
 
 ## Lost markers
 
-Each value keeps working with partial visibility and holds its last value
-otherwise. The arm must never jump when markers return; limit target change per
-update, as the IK code already limits joint speed with `ARM_SPEED_DEG_S`.
+Each value keeps working with what is visible, and holds its last value
+otherwise. The arm never jumps when markers come back: it moves at the speed
+limit.
 
 | Visible | Position | Roll | Pitch |
 | --- | --- | --- | --- |
-| Both cameras see wrist and knuckles | Full 3D | Measured | Measured |
-| Both see at least one wrist ball, no knuckles | Full 3D | Measured if one camera sees 2+ wrist balls | Hold |
-| Only one camera sees the wrist | Update the two axes it sees; keep last depth | From that camera if 2+ balls | Hold |
-| Neither camera sees anything | Hold | Hold | Hold |
-| Nothing for more than about 0.5 s | Hold and signal "tracking lost" (status LED) | Hold | Hold |
+| Both cameras see the band, a wrist ball and a knuckle ball (each by at least one camera) | Measured | Measured | Measured |
+| Both cameras see the band, no knuckle ball | Measured | Measured | Hold |
+| Both cameras see the band, no wrist ball | Measured | Hold | Measured |
+| Only one camera sees the band | Hold | Hold | Hold |
 
 ## Camera placement
 
 The Pixy2 field of view is about 60° horizontal by 40° vertical: about 0.7 m of
-height at 1 m and 1.1 m at 1.5 m. A 2.5 cm ball is about 7 pixels wide at 1 m
-and 3–4 pixels at 2 m, so keep the user within about 1–1.5 m or use larger balls.
-Mount each camera at about the middle of the expected hand-height range (around
-chest height for a standing user) so it does not look up at the palm. Mark the
-tracked area on the floor or a frame.
+height at 1 m and 1.1 m at 1.5 m. Place the cameras at roughly right angles, for
+example one facing the user and one from the side. **Mount both above hand
+height, looking slightly down**, so that with the palm down both see the top
+knuckle ball and the upper wrist balls. A camera below the hand sees the palm
+side while the other sees the back: at the first orientation pose no knuckle
+ball is then in both views, and the distances cannot be learned. After moving a
+camera, calibrate again.
 
 ## Next steps
 
-1. Build the four-ball wrist band and both knuckle patches.
-2. Teach S1–S6 on both cameras in PixyMon. Confirm no signature is mistaken for
-   another or for skin.
-3. Move the band through the intended workspace while watching the camera
-   board's serial output; adjust camera placement until each camera keeps the
-   markers in view.
-4. Implement position, roll and pitch on the camera board and send them in the
-   packet to the arm. Position works with the wrist band
-   (`camera/source/hand_track.c`), assuming ideal camera placement; calibrate the
-   cameras once their placement is fixed.
-5. Change the arm IK code to accept roll (servo 2) and a pitch offset (servo 3);
-   currently servo 2 only switches between two palm-down positions and servo 3
-   always levels the hand.
-6. Add the fifth wrist ball (S7) only if roll tracking needs it.
+1. Build the five-ball band and put the two balls on the middle finger's
+   knuckle, in the default colors (or change the Makefile). Teach S1–S7 on both
+   cameras.
+2. Mount both cameras above hand height. Check in the camera terminal that the
+   band and the top knuckle ball (`top` after a camera's colors) are seen.
+3. Press **c**: the 18 points, then the 8 hand poses. Or **o** for the poses
+   alone, keeping the camera calibration. Use `scripts/camera-terminal.py` so
+   both lines are saved.
+4. Follow and check the `roll` and `pitch` on the status line by hand before
+   relying on the arm's servo 2 and 3.

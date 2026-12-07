@@ -1,0 +1,168 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1420 1582" width="1420" height="1582" role="img" aria-label="UML activity diagram of the exo system. The glove worn by the user is seen by two Pixy2 cameras (SPI) on the camera board, which isolates the wrist band in each image, triangulates the hand position, estimates its orientation, limits it to what the arm can reach, smooths it (EMA) and sends a position packet over XBee (UART) to the arm board. The arm board checks it, applies a deadband, solves inverse kinematics, adds wrist roll and pitch, limits the step and drives the bus servos over UART. The glove board reads the flex sensors (ADC), estimates how far each finger curls, smooths it (EMA) and sends a finger packet over XBee (UART) to the hand board, which converts the curls to pulse widths, ramps them at a capped speed and drives the finger servos with PWM." font-family="Helvetica Neue, Helvetica, Arial, sans-serif">
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 Z" fill="#1b1f27"/></marker><marker id="blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 Z" fill="#2563eb"/></marker><marker id="green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 Z" fill="#15803d"/></marker></defs>
+<rect x="0" y="0" width="1420" height="1582" fill="#fff"/>
+<rect x="0" y="0" width="220" height="1502.0" fill="#fff8e8"/>
+<rect x="0" y="0" width="220" height="50" fill="#fde7ad"/>
+<rect x="0" y="0" width="6" height="50" fill="#a16207"/>
+<text x="22" y="25.0" font-size="21" text-anchor="start" dominant-baseline="central" font-weight="bold" font-style="normal" fill="#1b1f27">User</text>
+<rect x="220" y="0" width="600" height="860.0" fill="#eef4ff"/>
+<rect x="220" y="0" width="600" height="50" fill="#d3e2fd"/>
+<rect x="220" y="0" width="6" height="50" fill="#2563eb"/>
+<text x="242" y="25.0" font-size="21" text-anchor="start" dominant-baseline="central" font-weight="bold" font-style="normal" fill="#1b1f27">Camera board</text>
+<rect x="820" y="0" width="600" height="860.0" fill="#f2f0fe"/>
+<rect x="820" y="0" width="600" height="50" fill="#ddd7fb"/>
+<rect x="820" y="0" width="6" height="50" fill="#5b45d6"/>
+<text x="842" y="25.0" font-size="21" text-anchor="start" dominant-baseline="central" font-weight="bold" font-style="normal" fill="#1b1f27">Arm board</text>
+<rect x="220" y="860.0" width="600" height="642.0" fill="#edf8f1"/>
+<rect x="220" y="860.0" width="600" height="50" fill="#cdeedb"/>
+<rect x="220" y="860.0" width="6" height="50" fill="#15803d"/>
+<text x="242" y="885.0" font-size="21" text-anchor="start" dominant-baseline="central" font-weight="bold" font-style="normal" fill="#1b1f27">Glove board</text>
+<rect x="820" y="860.0" width="600" height="642.0" fill="#eaf7f6"/>
+<rect x="820" y="860.0" width="600" height="50" fill="#c8ebe8"/>
+<rect x="820" y="860.0" width="6" height="50" fill="#0f766e"/>
+<text x="842" y="885.0" font-size="21" text-anchor="start" dominant-baseline="central" font-weight="bold" font-style="normal" fill="#1b1f27">Hand board</text>
+<line x1="220" y1="0" x2="220" y2="1502.0" stroke="#1b1f27" stroke-width="1.4"/>
+<line x1="820" y1="0" x2="820" y2="1502.0" stroke="#1b1f27" stroke-width="1.4"/>
+<line x1="220" y1="860.0" x2="1420" y2="860.0" stroke="#1b1f27" stroke-width="1.4"/>
+<line x1="220" y1="50" x2="1420" y2="50" stroke="#1b1f27" stroke-width="0.8" stroke-opacity="0.35"/>
+<line x1="220" y1="910.0" x2="1420" y2="910.0" stroke="#1b1f27" stroke-width="0.8" stroke-opacity="0.35"/>
+<line x1="0" y1="50" x2="220" y2="50" stroke="#1b1f27" stroke-width="0.8" stroke-opacity="0.35"/>
+<rect x="0.7" y="0.7" width="1418.6" height="1500.6" fill="none" stroke="#1b1f27" stroke-width="1.4"/>
+<rect x="12.0" y="823.0" width="196" height="74" fill="#fde7ad" stroke="#a16207" stroke-width="2.6"/>
+<text x="110" y="849.0" font-size="17" text-anchor="middle" dominant-baseline="central" font-weight="bold" font-style="normal" fill="#1b1f27">Glove (user)</text>
+<text x="110" y="874.0" font-size="14" text-anchor="middle" dominant-baseline="central" font-weight="normal" font-style="normal" fill="#4a5160">colored balls + flex sensors</text>
+<polyline points="110,823.0 110,80 645,80" fill="none" stroke="#1b1f27" stroke-width="1.7"/>
+<circle cx="395" cy="80" r="4" fill="#1b1f27"/>
+<text x="100" y="451.5" font-size="15" text-anchor="end" dominant-baseline="central" font-weight="normal" font-style="italic" fill="#4a5160">balls seen</text>
+<polyline points="110,897.0 110,990.0 395.0,990.0" fill="none" stroke="#1b1f27" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<text x="100" y="943.5" font-size="15" text-anchor="end" dominant-baseline="central" font-weight="normal" font-style="italic" fill="#4a5160">finger bends</text>
+<polyline points="395,80 395,108.0" fill="none" stroke="#1b1f27" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<polyline points="645,80 645,108.0" fill="none" stroke="#1b1f27" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="285.0" y="108.0" width="220" height="64" fill="#fff" stroke="#2563eb" stroke-width="2.6"/>
+<text x="395" y="129.0" font-size="17" text-anchor="middle" dominant-baseline="central" font-weight="normal" font-style="normal" fill="#1b1f27">Detect colored markers</text>
+<text x="395" y="154.0" font-size="14" text-anchor="middle" dominant-baseline="central" font-weight="normal" font-style="normal" fill="#4a5160">Pixy2 camera A</text>
+<rect x="535.0" y="108.0" width="220" height="64" fill="#fff" stroke="#2563eb" stroke-width="2.6"/>
+<text x="645" y="129.0" font-size="17" text-anchor="middle" dominant-baseline="central" font-weight="normal" font-style="normal" fill="#1b1f27">Detect colored markers</text>
+<text x="645" y="154.0" font-size="14" text-anchor="middle" dominant-baseline="central" font-weight="normal" font-style="normal" fill="#4a5160">Pixy2 camera B</text>
+<polyline points="395,172.0 395,228.0 475,228.0 475,258.0" fill="none" stroke="#1b1f27" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<polyline points="645,172.0 645,228.0 565,228.0 565,258.0" fill="none" stroke="#1b1f27" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="336.5" y="189.0" width="46.5" height="22" rx="11" fill="#fff" stroke="#2563eb" stroke-width="1.3"/>
+<text x="359.8" y="200.0" font-size="13" font-weight="bold" letter-spacing="0.6" text-anchor="middle" dominant-baseline="central" fill="#2563eb">SPI</text>
+<rect x="657.0" y="189.0" width="46.5" height="22" rx="11" fill="#fff" stroke="#2563eb" stroke-width="1.3"/>
+<text x="680.2" y="200.0" font-size="13" font-weight="bold" letter-spacing="0.6" text-anchor="middle" dominant-baseline="central" fill="#2563eb">SPI</text>
+<rect x="395.0" y="258.0" width="250" height="64" rx="14" fill="#fff" stroke="#1b1f27" stroke-width="1.6"/>
+<text x="520" y="279.0" font-size="17" text-anchor="middle" dominant-baseline="central" font-weight="normal" font-style="normal" fill="#1b1f27">Isolate wrist band</text>
+<text x="520" y="304.0" font-size="14" text-anchor="middle" dominant-baseline="central" font-weight="normal" font-style="normal" fill="#4a5160">group markers, drop strays</text>
+<polyline points="520,322.0 520,382.5" fill="none" stroke="#1b1f27" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="395.0" y="382.5" width="250" height="64" rx="14" fill="#fff" stroke="#1b1f27" stroke-width="1.6"/>
+<text x="520" y="403.5" font-size="17" text-anchor="middle" dominant-baseline="central" font-weight="normal" font-style="normal" fill="#1b1f27">Triangulate position</text>
+<text x="520" y="428.5" font-size="14" text-anchor="middle" dominant-baseline="central" font-weight="normal" font-style="normal" fill="#4a5160">x, y, z in the arm frame</text>
+<polyline points="520,446.5 520,507.0" fill="none" stroke="#1b1f27" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="395.0" y="507.0" width="250" height="64" rx="14" fill="#fff" stroke="#1b1f27" stroke-width="1.6"/>
+<text x="520" y="528.0" font-size="17" text-anchor="middle" dominant-baseline="central" font-weight="normal" font-style="normal" fill="#1b1f27">Estimate orientation</text>
+<text x="520" y="553.0" font-size="14" text-anchor="middle" dominant-baseline="central" font-weight="normal" font-style="normal" fill="#4a5160">roll: wrist, pitch: knuckle</text>
+<polyline points="520,571.0 520,631.5" fill="none" stroke="#1b1f27" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="395.0" y="631.5" width="250" height="64" rx="14" fill="#fff" stroke="#1b1f27" stroke-width="1.6"/>
+<text x="520" y="652.5" font-size="17" text-anchor="middle" dominant-baseline="central" font-weight="normal" font-style="normal" fill="#1b1f27">Limit to arm’s reach</text>
+<text x="520" y="677.5" font-size="14" text-anchor="middle" dominant-baseline="central" font-weight="normal" font-style="normal" fill="#4a5160">bounding box, EMA filter</text>
+<polyline points="520,695.5 520,756.0" fill="none" stroke="#1b1f27" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<polygon points="395.0,756.0 625.0,756.0 645.0,788.0 625.0,820.0 395.0,820.0" fill="#fff" stroke="#1b1f27" stroke-width="1.6" stroke-linejoin="round"/>
+<text x="510.0" y="777.0" font-size="17" text-anchor="middle" dominant-baseline="central" font-weight="normal" font-style="normal" fill="#1b1f27">Send position packet</text>
+<text x="510.0" y="802.0" font-size="14" text-anchor="middle" dominant-baseline="central" font-weight="normal" font-style="normal" fill="#4a5160">x, y, z, roll, pitch</text>
+<polyline points="645.0,788.0 856,788.0 856,140 1003.0,140" fill="none" stroke="#2563eb" stroke-width="3.2" stroke-linejoin="round" marker-end="url(#blue)"/>
+<text stroke="#fff" stroke-width="5" paint-order="stroke" x="868" y="448.0" font-size="15" text-anchor="start" dominant-baseline="central" font-weight="bold" font-style="normal" fill="#2563eb">XBee</text>
+<rect x="866.0" y="465.0" width="56.0" height="22" rx="11" fill="#fff" stroke="#2563eb" stroke-width="1.3"/>
+<text x="894.0" y="476.0" font-size="13" font-weight="bold" letter-spacing="0.6" text-anchor="middle" dominant-baseline="central" fill="#2563eb">UART</text>
+<polygon points="995.0,108.0 1245.0,108.0 1245.0,172.0 995.0,172.0 1013.0,140.0" fill="#fff" stroke="#1b1f27" stroke-width="1.6" stroke-linejoin="round"/>
+<text x="1129.0" y="129.0" font-size="17" text-anchor="middle" dominant-baseline="central" font-weight="normal" font-style="normal" fill="#1b1f27">Receive position packet</text>
+<text x="1129.0" y="154.0" font-size="14" text-anchor="middle" dominant-baseline="central" font-weight="normal" font-style="normal" fill="#4a5160">verify checksum</text>
+<polyline points="1120,172.0 1120,216.0" fill="none" stroke="#1b1f27" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="995.0" y="216.0" width="250" height="64" rx="14" fill="#fff" stroke="#1b1f27" stroke-width="1.6"/>
+<text x="1120" y="237.0" font-size="17" text-anchor="middle" dominant-baseline="central" font-weight="normal" font-style="normal" fill="#1b1f27">Ignore tiny changes</text>
+<text x="1120" y="262.0" font-size="14" text-anchor="middle" dominant-baseline="central" font-weight="normal" font-style="normal" fill="#4a5160">deadband filter</text>
+<polyline points="1120,280.0 1120,324.0" fill="none" stroke="#1b1f27" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="995.0" y="324.0" width="250" height="64" rx="14" fill="#fff" stroke="#1b1f27" stroke-width="1.6"/>
+<text x="1120" y="345.0" font-size="17" text-anchor="middle" dominant-baseline="central" font-weight="normal" font-style="normal" fill="#1b1f27">Solve inverse kinematics</text>
+<text x="1120" y="370.0" font-size="14" text-anchor="middle" dominant-baseline="central" font-weight="normal" font-style="normal" fill="#4a5160">base, shoulder, elbow angles</text>
+<polyline points="1120,388.0 1120,432.0" fill="none" stroke="#1b1f27" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="995.0" y="432.0" width="250" height="64" rx="14" fill="#fff" stroke="#1b1f27" stroke-width="1.6"/>
+<text x="1120" y="453.0" font-size="17" text-anchor="middle" dominant-baseline="central" font-weight="normal" font-style="normal" fill="#1b1f27">Add wrist roll + pitch</text>
+<text x="1120" y="478.0" font-size="14" text-anchor="middle" dominant-baseline="central" font-weight="normal" font-style="normal" fill="#4a5160">servos 2 and 3</text>
+<polyline points="1120,496.0 1120,540.0" fill="none" stroke="#1b1f27" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="995.0" y="540.0" width="250" height="64" rx="14" fill="#fff" stroke="#1b1f27" stroke-width="1.6"/>
+<text x="1120" y="561.0" font-size="17" text-anchor="middle" dominant-baseline="central" font-weight="normal" font-style="normal" fill="#1b1f27">Limit joint speed</text>
+<text x="1120" y="586.0" font-size="14" text-anchor="middle" dominant-baseline="central" font-weight="normal" font-style="normal" fill="#4a5160">stay within servo ranges</text>
+<polyline points="1120,604.0 1120,648.0" fill="none" stroke="#1b1f27" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="1132.0" y="615.0" width="56.0" height="22" rx="11" fill="#fff" stroke="#5b45d6" stroke-width="1.3"/>
+<text x="1160.0" y="626.0" font-size="13" font-weight="bold" letter-spacing="0.6" text-anchor="middle" dominant-baseline="central" fill="#5b45d6">UART</text>
+<rect x="995.0" y="648.0" width="250" height="64" fill="#fff" stroke="#5b45d6" stroke-width="2.6"/>
+<text x="1120" y="669.0" font-size="17" text-anchor="middle" dominant-baseline="central" font-weight="normal" font-style="normal" fill="#1b1f27">Actuate arm servos</text>
+<text x="1120" y="694.0" font-size="14" text-anchor="middle" dominant-baseline="central" font-weight="normal" font-style="normal" fill="#4a5160">serial bus servos</text>
+<polyline points="1120,712.0 1120,756.0" fill="none" stroke="#1b1f27" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="995.0" y="756.0" width="250" height="64" fill="#ddd7fb" stroke="#5b45d6" stroke-width="2.6"/>
+<text x="1120" y="777.0" font-size="17" text-anchor="middle" dominant-baseline="central" font-weight="bold" font-style="normal" fill="#1b1f27">Robot arm</text>
+<text x="1120" y="802.0" font-size="14" text-anchor="middle" dominant-baseline="central" font-weight="normal" font-style="normal" fill="#4a5160">follows the hand</text>
+<rect x="395.0" y="958.0" width="250" height="64" fill="#fff" stroke="#15803d" stroke-width="2.6"/>
+<text x="520" y="979.0" font-size="17" text-anchor="middle" dominant-baseline="central" font-weight="normal" font-style="normal" fill="#1b1f27">Sense finger bends</text>
+<text x="520" y="1004.0" font-size="14" text-anchor="middle" dominant-baseline="central" font-weight="normal" font-style="normal" fill="#4a5160">flex sensors, voltage dividers</text>
+<polyline points="520,1022.0 520,1068.0" fill="none" stroke="#1b1f27" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="532.0" y="1034.0" width="46.5" height="22" rx="11" fill="#fff" stroke="#15803d" stroke-width="1.3"/>
+<text x="555.2" y="1045.0" font-size="13" font-weight="bold" letter-spacing="0.6" text-anchor="middle" dominant-baseline="central" fill="#15803d">ADC</text>
+<rect x="395.0" y="1068.0" width="250" height="64" rx="14" fill="#fff" stroke="#1b1f27" stroke-width="1.6"/>
+<text x="520" y="1089.0" font-size="17" text-anchor="middle" dominant-baseline="central" font-weight="normal" font-style="normal" fill="#1b1f27">Read bend voltages</text>
+<text x="520" y="1114.0" font-size="14" text-anchor="middle" dominant-baseline="central" font-weight="normal" font-style="normal" fill="#4a5160">one channel per finger</text>
+<polyline points="520,1132.0 520,1178.0" fill="none" stroke="#1b1f27" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="395.0" y="1178.0" width="250" height="64" rx="14" fill="#fff" stroke="#1b1f27" stroke-width="1.6"/>
+<text x="520" y="1199.0" font-size="17" text-anchor="middle" dominant-baseline="central" font-weight="normal" font-style="normal" fill="#1b1f27">Estimate finger curl</text>
+<text x="520" y="1224.0" font-size="14" text-anchor="middle" dominant-baseline="central" font-weight="normal" font-style="normal" fill="#4a5160">fitted curve per finger</text>
+<polyline points="520,1242.0 520,1288.0" fill="none" stroke="#1b1f27" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="395.0" y="1288.0" width="250" height="64" rx="14" fill="#fff" stroke="#1b1f27" stroke-width="1.6"/>
+<text x="520" y="1309.0" font-size="17" text-anchor="middle" dominant-baseline="central" font-weight="normal" font-style="normal" fill="#1b1f27">Smooth readings</text>
+<text x="520" y="1334.0" font-size="14" text-anchor="middle" dominant-baseline="central" font-weight="normal" font-style="normal" fill="#4a5160">EMA filter</text>
+<polyline points="520,1352.0 520,1398.0" fill="none" stroke="#1b1f27" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<polygon points="395.0,1398.0 625.0,1398.0 645.0,1430.0 625.0,1462.0 395.0,1462.0" fill="#fff" stroke="#1b1f27" stroke-width="1.6" stroke-linejoin="round"/>
+<text x="510.0" y="1419.0" font-size="17" text-anchor="middle" dominant-baseline="central" font-weight="normal" font-style="normal" fill="#1b1f27">Send finger packet</text>
+<text x="510.0" y="1444.0" font-size="14" text-anchor="middle" dominant-baseline="central" font-weight="normal" font-style="normal" fill="#4a5160">curl of each finger</text>
+<polyline points="645.0,1430.0 856,1430.0 856,990.0 1003.0,990.0" fill="none" stroke="#15803d" stroke-width="3.2" stroke-linejoin="round" marker-end="url(#green)"/>
+<text stroke="#fff" stroke-width="5" paint-order="stroke" x="868" y="1194.0" font-size="15" text-anchor="start" dominant-baseline="central" font-weight="bold" font-style="normal" fill="#15803d">XBee</text>
+<rect x="866.0" y="1211.0" width="56.0" height="22" rx="11" fill="#fff" stroke="#15803d" stroke-width="1.3"/>
+<text x="894.0" y="1222.0" font-size="13" font-weight="bold" letter-spacing="0.6" text-anchor="middle" dominant-baseline="central" fill="#15803d">UART</text>
+<polygon points="995.0,958.0 1245.0,958.0 1245.0,1022.0 995.0,1022.0 1013.0,990.0" fill="#fff" stroke="#1b1f27" stroke-width="1.6" stroke-linejoin="round"/>
+<text x="1129.0" y="979.0" font-size="17" text-anchor="middle" dominant-baseline="central" font-weight="normal" font-style="normal" fill="#1b1f27">Receive finger packet</text>
+<text x="1129.0" y="1004.0" font-size="14" text-anchor="middle" dominant-baseline="central" font-weight="normal" font-style="normal" fill="#4a5160">verify checksum</text>
+<polyline points="1120,1022.0 1120,1068.0" fill="none" stroke="#1b1f27" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="995.0" y="1068.0" width="250" height="64" rx="14" fill="#fff" stroke="#1b1f27" stroke-width="1.6"/>
+<text x="1120" y="1089.0" font-size="17" text-anchor="middle" dominant-baseline="central" font-weight="normal" font-style="normal" fill="#1b1f27">Convert to pulse width</text>
+<text x="1120" y="1114.0" font-size="14" text-anchor="middle" dominant-baseline="central" font-weight="normal" font-style="normal" fill="#4a5160">curl → servo pulse, per finger</text>
+<polyline points="1120,1132.0 1120,1178.0" fill="none" stroke="#1b1f27" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="995.0" y="1178.0" width="250" height="64" rx="14" fill="#fff" stroke="#1b1f27" stroke-width="1.6"/>
+<text x="1120" y="1199.0" font-size="17" text-anchor="middle" dominant-baseline="central" font-weight="normal" font-style="normal" fill="#1b1f27">Ramp toward target</text>
+<text x="1120" y="1224.0" font-size="14" text-anchor="middle" dominant-baseline="central" font-weight="normal" font-style="normal" fill="#4a5160">capped speed per finger</text>
+<polyline points="1120,1242.0 1120,1288.0" fill="none" stroke="#1b1f27" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="1132.0" y="1254.0" width="46.5" height="22" rx="11" fill="#fff" stroke="#0f766e" stroke-width="1.3"/>
+<text x="1155.2" y="1265.0" font-size="13" font-weight="bold" letter-spacing="0.6" text-anchor="middle" dominant-baseline="central" fill="#0f766e">PWM</text>
+<rect x="995.0" y="1288.0" width="250" height="64" fill="#fff" stroke="#0f766e" stroke-width="2.6"/>
+<text x="1120" y="1309.0" font-size="17" text-anchor="middle" dominant-baseline="central" font-weight="normal" font-style="normal" fill="#1b1f27">Actuate finger servos</text>
+<text x="1120" y="1334.0" font-size="14" text-anchor="middle" dominant-baseline="central" font-weight="normal" font-style="normal" fill="#4a5160">hobby servos</text>
+<polyline points="1120,1352.0 1120,1398.0" fill="none" stroke="#1b1f27" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="995.0" y="1398.0" width="250" height="64" fill="#c8ebe8" stroke="#0f766e" stroke-width="2.6"/>
+<text x="1120" y="1419.0" font-size="17" text-anchor="middle" dominant-baseline="central" font-weight="bold" font-style="normal" fill="#1b1f27">Robot hand</text>
+<text x="1120" y="1444.0" font-size="14" text-anchor="middle" dominant-baseline="central" font-weight="normal" font-style="normal" fill="#4a5160">mirrors the fingers</text>
+<rect x="22" y="1528.0" width="44" height="28" fill="#fff" stroke="#1b1f27" stroke-width="2.6"/>
+<text x="76" y="1542.0" font-size="15" text-anchor="start" dominant-baseline="central" font-weight="normal" font-style="normal" fill="#4a5160">hardware</text>
+<rect x="172" y="1528.0" width="44" height="28" rx="9" fill="#fff" stroke="#1b1f27" stroke-width="1.6"/>
+<text x="226" y="1542.0" font-size="15" text-anchor="start" dominant-baseline="central" font-weight="normal" font-style="normal" fill="#4a5160">firmware</text>
+<polygon points="322,1528.0 352,1528.0 366,1542.0 352,1556.0 322,1556.0" fill="#fff" stroke="#1b1f27" stroke-width="1.6"/>
+<text x="376" y="1542.0" font-size="15" text-anchor="start" dominant-baseline="central" font-weight="normal" font-style="normal" fill="#4a5160">send</text>
+<polygon points="446,1528.0 490,1528.0 490,1556.0 446,1556.0 460,1542.0" fill="#fff" stroke="#1b1f27" stroke-width="1.6"/>
+<text x="500" y="1542.0" font-size="15" text-anchor="start" dominant-baseline="central" font-weight="normal" font-style="normal" fill="#4a5160">receive</text>
+<line x1="586" y1="1542.0" x2="628" y2="1542.0" stroke="#1b1f27" stroke-width="1.7" marker-end="url(#arrow)"/>
+<text x="638" y="1542.0" font-size="15" text-anchor="start" dominant-baseline="central" font-weight="normal" font-style="normal" fill="#4a5160">flow</text>
+<rect x="696.0" y="1531.0" width="56.0" height="22" rx="11" fill="#fff" stroke="#4a5160" stroke-width="1.3"/>
+<text x="724.0" y="1542.0" font-size="13" font-weight="bold" letter-spacing="0.6" text-anchor="middle" dominant-baseline="central" fill="#4a5160">UART</text>
+<text x="762" y="1542.0" font-size="15" text-anchor="start" dominant-baseline="central" font-weight="normal" font-style="normal" fill="#4a5160">protocol</text>
+<line x1="856" y1="1542.0" x2="898" y2="1542.0" stroke="#2563eb" stroke-width="3.2" marker-end="url(#blue)"/>
+<text x="908" y="1542.0" font-size="15" text-anchor="start" dominant-baseline="central" font-weight="normal" font-style="normal" fill="#4a5160">arm path (XBee)</text>
+<line x1="1056" y1="1542.0" x2="1098" y2="1542.0" stroke="#15803d" stroke-width="3.2" marker-end="url(#green)"/>
+<text x="1108" y="1542.0" font-size="15" text-anchor="start" dominant-baseline="central" font-weight="normal" font-style="normal" fill="#4a5160">hand path (XBee)</text>
+</svg>

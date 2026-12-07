@@ -26,6 +26,8 @@ size_t track_packet_encode(const track_position_t *position,
     put_i16(&out[i], position->x_mm); i += 2;
     put_i16(&out[i], position->y_mm); i += 2;
     put_i16(&out[i], position->z_mm); i += 2;
+    put_i16(&out[i], position->roll_ddeg); i += 2;
+    put_i16(&out[i], position->pitch_ddeg); i += 2;
 
     uint16_t sum = 0;
     for (size_t j = 2; j < i; j++) { sum += out[j]; }
@@ -88,5 +90,7 @@ bool track_parser_feed(track_parser_t *parser, uint8_t byte, track_position_t *p
     position->x_mm = get_i16(&payload[1]);
     position->y_mm = get_i16(&payload[3]);
     position->z_mm = get_i16(&payload[5]);
+    position->roll_ddeg = get_i16(&payload[7]);
+    position->pitch_ddeg = get_i16(&payload[9]);
     return true;
 }

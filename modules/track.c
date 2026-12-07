@@ -31,6 +31,10 @@
 #ifndef TRACK_STEP_OVERLAP_MS
 #define TRACK_STEP_OVERLAP_MS 40
 #endif
+/* Smaller changes of the hand's roll or pitch are ignored (degrees). */
+#ifndef TRACK_ORIENT_DEADBAND_DEG
+#define TRACK_ORIENT_DEADBAND_DEG 2
+#endif
 /* Hold after this long without a valid packet, instead of moving to an old target. */
 #ifndef TRACK_LINK_HOLD_MS
 #define TRACK_LINK_HOLD_MS 250
@@ -51,6 +55,11 @@
 #define LINK_REPEAT_MS  2000U    /* then repeat while there are none */
 #define STATUS_MS       500U     /* least time between status messages */
 #define REPORT_MS       500U     /* least time between movement reports */
+/* After this long without any message the status is printed again, so a
+   terminal opened late, or a long hold, still shows the arm is running. */
+#ifndef TRACK_STATUS_REPEAT_MS
+#define TRACK_STATUS_REPEAT_MS 5000U
+#endif
 
 typedef enum {
     WAITING,            /* no packet to act on yet */
@@ -61,8 +70,11 @@ typedef enum {
     FOLLOWING           /* the only status in which the arm starts moves */
 } status_t;
 
+static bool printed;        /* print() was called; the loop notes when */
+
 static void print(const char *format, ...)
 {
+    printed = true;
     char buffer[120];
     va_list args;
     va_start(args, format);
@@ -130,6 +142,10 @@ void track_run(void)
 
     /* There is no queue: only the newest target is kept. */
     float x = 0.0f, y = 0.0f, z = 0.0f;
+    /* The hand's roll (servo 2) and pitch (servo 3) from level and palm down:
+       the last ones sent, kept while packets leave them out. */
+    float roll = 0.0f, pitch = 0.0f;
+    bool oriented = false;      /* the camera board has sent roll or pitch */
     bool have_target = false;
     bool moving = false;        /* not at the target yet */
     bool rejected = false;      /* IK refused this target */
@@ -141,6 +157,8 @@ void track_run(void)
 
     uint32_t now = arm_clock_ms();
     uint32_t last_packet = now, link_timer = now, shown_at = now, last_report = now;
+    uint32_t last_output = now;     /* the last message of any kind */
+    printed = false;
     uint32_t last_step = now - TRACK_STEP_MS;
 
     for (;;)
@@ -175,6 +193,16 @@ void track_run(void)
                     moving = true;
                     rejected = false;
                 }
+                const float new_roll = (p.flags & TRACK_POS_ROLL) ? (float)p.roll_ddeg / 10.0f : roll;
+                const float new_pitch = (p.flags & TRACK_POS_PITCH) ? (float)p.pitch_ddeg / 10.0f : pitch;
+                if (fabsf(new_roll - roll) >= (float)TRACK_ORIENT_DEADBAND_DEG ||
+                    fabsf(new_pitch - pitch) >= (float)TRACK_ORIENT_DEADBAND_DEG) {
+                    roll = new_roll;
+                    pitch = new_pitch;
+                    moving = true;
+                    rejected = false;
+                }
+                oriented = oriented || (p.flags & (TRACK_POS_ROLL | TRACK_POS_PITCH)) != 0U;
                 status = rejected ? REJECTED : FOLLOWING;
             }
         } else if (now - last_packet >= TRACK_LINK_HOLD_MS) {
@@ -188,7 +216,7 @@ void track_run(void)
 
         bool stepped = false;
         if (status == FOLLOWING && moving && now - last_step >= TRACK_STEP_MS) {
-            switch (ik_step_to_xyz(x, y, z, TRACK_STEP_MS, TRACK_STEP_MS + TRACK_STEP_OVERLAP_MS)) {
+            switch (ik_step_to_pose(x, y, z, roll, pitch, TRACK_STEP_MS, TRACK_STEP_MS + TRACK_STEP_OVERLAP_MS)) {
             case IK_STEP_MOVING:
                 last_step = now;
                 stepped = unreported = true;
@@ -205,7 +233,7 @@ void track_run(void)
                 /* The starting position is unknown, so the first move cannot be
                    split into steps. This blocks until it finishes. */
                 print_status(FOLLOWING, flags);
-                if (!ik_move_to_xyz(x, y, z)) {
+                if (!ik_move_to_pose(x, y, z, roll, pitch)) {
                     moving = false;
                     rejected = true;
                     status = REJECTED;
@@ -229,8 +257,9 @@ void track_run(void)
         bool step_due = status == FOLLOWING && moving;
         if (unreported && now - last_report >= REPORT_MS && (stepped || !step_due)) {
             uint32_t elapsed = now - last_report;
-            print("target %d %d %d mm, %s, %lu packets/s\n", (int)x, (int)y, (int)z,
-                  !moving ? "there" : status == FOLLOWING ? "moving" : "holding",
+            print("target %d %d %d mm", (int)x, (int)y, (int)z);
+            if (oriented) { print(", roll %ld pitch %ld", lroundf(roll), lroundf(pitch)); }
+            print(", %s, %lu packets/s\n", !moving ? "there" : status == FOLLOWING ? "moving" : "holding",
                   (unsigned long)((packets * 1000U + elapsed / 2U) / elapsed));
             ik_print_position();
             unreported = false;
@@ -243,6 +272,18 @@ void track_run(void)
             print_status(status, flags);
             shown = status;
             shown_at = now;
+        }
+
+        /* Nothing printed for a while (holding, or arrived and still): say
+           so again. Following, that is the movement report with packets/s. */
+        if (printed) {
+            printed = false;
+            last_output = now;
+        } else if (status != WAITING && now - last_output >= TRACK_STATUS_REPEAT_MS) {
+            if (status == FOLLOWING && have_target) { unreported = true; }
+            else { print_status(status, flags); }
+            printed = false;
+            last_output = now;
         }
     }
 }

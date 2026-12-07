@@ -107,9 +107,16 @@ DEFINES+=PIXY_TEST=$(PIXY_TEST)
 # Wrist band tracking settings; see include/hand_track.h.
 # Colors on the band: one or more of s1 s2 s3 s4 s5 s6 s7 (the Pixy signature
 # numbers), separated by spaces or commas. Each must be the same color on both
-# cameras. Each camera estimates the band center from any of them it sees. For a
-# single ball, list only its color.
-TRACK_COLORS ?= s1 s2 s3 s4 s5 s6 s7
+# cameras. Each camera estimates the band center from any of them it sees, and
+# the hand's roll (servo 2) from where they are around the wrist. For a single
+# ball, list only its color.
+TRACK_COLORS ?= s1 s2 s3 s4 s6
+# Knuckle balls for the hand's pitch (servo 3), on the middle finger's knuckle:
+# top = back of the hand, bottom = palm side. One signature each, not a band
+# color, or none. With neither, roll and pitch are off (c calibrates positions
+# only, and there is no o).
+TRACK_KNUCKLE_TOP ?= s5
+TRACK_KNUCKLE_BOTTOM ?= s7
 # Most distance between any two balls on the band (mm).
 TRACK_BAND_MM ?= 100
 # Ignore objects narrower or shorter than this many pixels.
@@ -153,6 +160,16 @@ $(error TRACK_COLORS has invalid entries: $(filter-out s1 s2 s3 s4 s5 s6 s7,$(TR
 endif
 # s4 becomes TRACK_S4=1
 DEFINES+=$(patsubst s%,TRACK_S%=1,$(TRACK_COLOR_LIST))
+TRACK_KNUCKLES:=$(subst S,s,$(TRACK_KNUCKLE_TOP) $(TRACK_KNUCKLE_BOTTOM))
+ifneq ($(filter-out s1 s2 s3 s4 s5 s6 s7 none,$(TRACK_KNUCKLES)),)
+$(error TRACK_KNUCKLE_TOP and TRACK_KNUCKLE_BOTTOM must each be one of s1 to s7, or none)
+endif
+ifneq ($(filter $(TRACK_COLOR_LIST),$(TRACK_KNUCKLES)),)
+$(error Knuckle color $(filter $(TRACK_COLOR_LIST),$(TRACK_KNUCKLES)) is also in TRACK_COLORS)
+endif
+# s5 becomes 5, none becomes 0
+DEFINES+=TRACK_KNUCKLE_TOP=$(patsubst s%,%,$(subst none,0,$(subst S,s,$(TRACK_KNUCKLE_TOP))))
+DEFINES+=TRACK_KNUCKLE_BOTTOM=$(patsubst s%,%,$(subst none,0,$(subst S,s,$(TRACK_KNUCKLE_BOTTOM))))
 DEFINES+=TRACK_MAX_Z_GAP_MM=$(TRACK_MAX_Z_GAP_MM)
 DEFINES+=TRACK_BAND_MM=$(TRACK_BAND_MM) TRACK_MIN_SIZE_PX=$(TRACK_MIN_SIZE_PX) TRACK_EDGE_PX=$(TRACK_EDGE_PX)
 DEFINES+=TRACK_ORIGIN_SAMPLES=$(TRACK_ORIGIN_SAMPLES) TRACK_CAL_ROUNDS=$(TRACK_CAL_ROUNDS)

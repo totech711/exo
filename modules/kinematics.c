@@ -136,6 +136,45 @@ kin_status_t kin_solve_level_preferred(kin_polar_t target, kin_hand_orientation_
     return first_status;
 }
 
+/* The angles (degrees) servo id can reach. */
+static bool angle_range(uint8_t id, float *low, float *high)
+{
+    uint16_t minimum, maximum;
+    float a, b;
+    if (!arm_servo_units_limits(id, &minimum, &maximum) || !arm_servo_angle(id, minimum, &a) ||
+        !arm_servo_angle(id, maximum, &b)) {
+        return false;
+    }
+    *low = fminf(a, b);
+    *high = fmaxf(a, b);
+    return true;
+}
+
+kin_status_t kin_solve_hand(kin_polar_t target, kin_hand_orientation_t preferred, float roll_deg,
+                            float pitch_deg, kin_joints_t *joints, kin_units_t *units, kin_hand_t *hand)
+{
+    kin_hand_t level;
+    kin_status_t status = kin_solve_level_preferred(target, preferred, joints, units, &level);
+    if (status != KIN_OK) { return status; }
+    *hand = level;
+    if (level.orientation != KIN_HAND_FORWARD) { return KIN_OK; }
+
+    float low, high;
+    uint16_t units_out;
+    if (pitch_deg != 0.0f && angle_range(ARM_WRIST_ID, &low, &high)) {
+        float wrist = fminf(fmaxf(to_deg(level.wrist.angle) + pitch_deg, low), high);
+        if (arm_servo_position(ARM_WRIST_ID, wrist, &units_out)) {
+            hand->wrist.angle = to_rad(wrist);
+            hand->wrist.units = units_out;
+        }
+    }
+    if (roll_deg != 0.0f && angle_range(ARM_ROLL_ID, &low, &high)) {
+        float roll = fminf(fmaxf(ARM_HAND_FORWARD_ROLL_DEG + roll_deg, low), high);
+        if (arm_servo_position(ARM_ROLL_ID, roll, &units_out)) { hand->roll_units = units_out; }
+    }
+    return KIN_OK;
+}
+
 void kin_forward(const kin_joints_t *joints, float *x, float *y, float *z)
 {
     float shoulder = joints->angle[KIN_SHOULDER];

@@ -126,6 +126,46 @@ bool track_project(const float m[12], const float point[3], float pixel[2])
     return true;
 }
 
+bool track_on_sphere(const float m[12], const float pixel[2], const float center[3], float distance,
+                     float point[3])
+{
+    /* The line of sight is where both (x * r3 - r1) . X = 0 and (y * r3 - r2) . X = 0.
+       Its point nearest to center is center + alpha a + beta b, with a and b the
+       planes' normals; it runs along a x b. */
+    double a[4], b[4];
+    for (unsigned j = 0; j < 4U; j++) {
+        a[j] = (double)pixel[0] * m[8U + j] - m[j];
+        b[j] = (double)pixel[1] * m[8U + j] - m[4U + j];
+    }
+    const double c[3] = { center[0], center[1], center[2] };
+    double ata[4] = { a[0] * a[0] + a[1] * a[1] + a[2] * a[2], 0.0, 0.0, b[0] * b[0] + b[1] * b[1] + b[2] * b[2] };
+    ata[1] = ata[2] = a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    double rhs[2] = { -(a[0] * c[0] + a[1] * c[1] + a[2] * c[2] + a[3]),
+                      -(b[0] * c[0] + b[1] * c[1] + b[2] * c[2] + b[3]) };
+    if (!solve(ata, rhs, 2U)) { return false; }
+    double nearest[3], along[3] = { a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0] };
+    double length = sqrt(along[0] * along[0] + along[1] * along[1] + along[2] * along[2]), off = 0.0;
+    if (!(length > 0.0)) { return false; }
+    for (unsigned i = 0; i < 3U; i++) {
+        nearest[i] = c[i] + rhs[0] * a[i] + rhs[1] * b[i];
+        along[i] /= length;
+        off += (nearest[i] - c[i]) * (nearest[i] - c[i]);
+    }
+
+    /* Along the line by the rest of the distance, toward the camera. */
+    double step = (double)distance * distance - off;
+    step = step > 0.0 ? sqrt(step) : 0.0;
+    double toward[3], away[3];
+    for (unsigned i = 0; i < 3U; i++) {
+        toward[i] = nearest[i] + step * along[i];
+        away[i] = nearest[i] - step * along[i];
+    }
+    const double *best = depth(m, toward) < depth(m, away) ? toward : away;
+    if (!(depth(m, best) > 0.0)) { return false; }
+    for (unsigned i = 0; i < 3U; i++) { point[i] = (float)best[i]; }
+    return true;
+}
+
 bool track_triangulate(const track_calibration_t *cal, const float pixel[2][2],
                        float point[3], float *mismatch_px)
 {

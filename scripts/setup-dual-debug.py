@@ -129,7 +129,7 @@ def write_with_backup(destination, data):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--camera-project", type=Path, default=ROOT / "camera")
-    parser.add_argument("--arm-serial", default="591215224")
+    parser.add_argument("--arm-serial", default="591215250")
     parser.add_argument("--camera-serial", default="591214369")
     args = parser.parse_args()
     source = ROOT / "exo.local.code-workspace"

@@ -24,10 +24,16 @@ static bool at_edge(const pixy_block_t *b)
 #endif
 }
 
+/* Big enough and clear of the image edge. */
+static bool clear(const pixy_block_t *b)
+{
+    return b->w >= TRACK_MIN_SIZE_PX && b->h >= TRACK_MIN_SIZE_PX && !at_edge(b);
+}
+
+/* A band color, big enough and clear of the edge. */
 static bool usable(const pixy_block_t *b)
 {
-    return b->sig >= 1U && b->sig <= TRACK_NUM_SIGS && (TRACK_SIGMAP & PIXY_SIG(b->sig)) != 0U &&
-           b->w >= TRACK_MIN_SIZE_PX && b->h >= TRACK_MIN_SIZE_PX && !at_edge(b);
+    return b->sig >= 1U && b->sig <= TRACK_NUM_SIGS && (TRACK_SIGMAP & PIXY_SIG(b->sig)) != 0U && clear(b);
 }
 
 static bool within(float dx, float dy, float distance)
@@ -171,6 +177,29 @@ bool track_add_image(track_band_t *band, float band_px, const pixy_block_t *bloc
     for (unsigned c = 0; c < TRACK_NUM_SIGS; c++) {
         if (found[c] != 0) { band->found_colors |= (uint8_t)PIXY_SIG(c + 1U); }
     }
+
+    /* Each ball: the band's, and the largest object of each knuckle color near
+       the band. */
+    for (unsigned c = 0; c < TRACK_NUM_SIGS; c++) {
+        const pixy_block_t *ball = found[c];
+        if ((TRACK_KNUCKLE_SIGMAP & PIXY_SIG(c + 1U)) != 0U) {
+            uint32_t largest = 0;
+            for (uint8_t i = 0; i < count; i++) {
+                const pixy_block_t *b = &blocks[i];
+                uint32_t size = (uint32_t)b->w * b->h;
+                if (b->sig != c + 1U || !clear(b) || size <= largest ||
+                    !within((float)b->x - band->x, (float)b->y - band->y, TRACK_KNUCKLE_REACH * band_px)) {
+                    continue;
+                }
+                ball = b;
+                largest = size;
+            }
+        }
+        if (ball == 0) { continue; }
+        band->sig_sum[c].x += (float)ball->x;
+        band->sig_sum[c].y += (float)ball->y;
+        band->sig_sum[c].count++;
+    }
     return true;
 }
 
@@ -207,6 +236,23 @@ track_cam_point_t track_read_band(track_band_t *band, uint32_t now_ms)
             center->seen = false;
             band->colors = 0;
         }
+    }
+
+    /* Each ball, the same way: seen while it is in the new images, or while there
+       are none and the last ones are recent. */
+    const bool stale = !band->has_image || now_ms - band->image_ms > TRACK_STALE_MS;
+    for (unsigned c = 0; c < TRACK_NUM_SIGS; c++) {
+        track_cam_point_t *ball = &band->sig_point[c];
+        if (band->sig_sum[c].count > 0U) {
+            ball->x = band->sig_sum[c].x / (float)band->sig_sum[c].count;
+            ball->y = band->sig_sum[c].y / (float)band->sig_sum[c].count;
+            ball->seen = ball->fresh = true;
+        } else {
+            ball->fresh = false;
+            if (band->images > 0U || stale) { ball->seen = false; }
+        }
+        band->sig_sum[c].x = band->sig_sum[c].y = 0.0f;
+        band->sig_sum[c].count = 0;
     }
 
     band->images = 0;
@@ -278,6 +324,30 @@ void track_init(track_state_t *state)
     memcpy(state->cal.cam, saved, sizeof(saved));
     state->cal.valid = true;
 #endif
+    /* Saved orientation: roll gain, each signature's wrist angle, pitch gain,
+       top and bottom knuckle angles, then the distances from the band center to
+       the wrist balls and the top and bottom knuckle balls. */
+#ifdef TRACK_ORIENT_CALIBRATION
+    static const float orient[4U + TRACK_ORIENT_SIGS + TRACK_ORIENT_DISTANCES] = TRACK_ORIENT_CALIBRATION;
+    state->orient.roll_gain = orient[0];
+    for (unsigned c = 0; c < TRACK_ORIENT_SIGS; c++) { state->orient.ball_deg[c] = orient[1U + c]; }
+    state->orient.pitch_gain = orient[1U + TRACK_ORIENT_SIGS];
+    state->orient.top_deg = orient[2U + TRACK_ORIENT_SIGS];
+    state->orient.bottom_deg = orient[3U + TRACK_ORIENT_SIGS];
+    for (unsigned k = 0; k < TRACK_ORIENT_DISTANCES; k++) {
+        state->orient.distance_mm[k] = orient[4U + TRACK_ORIENT_SIGS + k];
+    }
+#else
+    for (unsigned c = 0; c < TRACK_ORIENT_SIGS; c++) { state->orient.ball_deg[c] = TRACK_ORIENT_UNKNOWN; }
+    state->orient.top_deg = state->orient.bottom_deg = TRACK_ORIENT_UNKNOWN;
+#endif
+}
+
+void track_set_balls(track_state_t *state, const track_cam_point_t a[TRACK_NUM_SIGS],
+                     const track_cam_point_t b[TRACK_NUM_SIGS])
+{
+    memcpy(state->balls[0], a, sizeof(state->balls[0]));
+    memcpy(state->balls[1], b, sizeof(state->balls[1]));
 }
 
 void track_set_origin(track_state_t *state)
@@ -292,6 +362,7 @@ bool track_follow(track_state_t *state)
     if (!state->cal.valid) { return false; }
     state->mode = TRACK_FOLLOWING;
     state->target_set = false;
+    state->roll_set = state->pitch_set = false;
     return true;
 }
 
@@ -300,11 +371,14 @@ void track_stop(track_state_t *state)
     state->mode = TRACK_WAITING;
     state->cal_capturing = false;
     state->cal_redo = false;
+    state->cal_orient = false;
+    state->cal_then_orient = false;
 }
 
 void track_forget_calibration(track_state_t *state)
 {
     state->cal.valid = false;
+    state->orient.roll_gain = state->orient.pitch_gain = 0.0f;
     track_stop(state);
 }
 
@@ -315,6 +389,30 @@ void track_start_calibration(track_state_t *state)
     state->cal_capturing = false;
     state->cal_redo = false;
     state->fitted.valid = false;
+    state->cal_orient = false;
+    state->cal_then_orient = TRACK_ORIENT;
+}
+
+/* The arm goes home and shows the first orientation pose. */
+static void begin_orientation(track_state_t *state)
+{
+    state->mode = TRACK_CALIBRATING;
+    state->cal_orient = true;
+    state->cal_then_orient = false;
+    state->cal_capturing = false;
+    state->cal_redo = false;
+    state->orient_pose = 0;
+    for (unsigned k = 0; k < TRACK_ORIENT_DISTANCES; k++) {
+        state->distance_sum[k] = 0.0f;
+        state->distance_count[k] = 0;
+    }
+}
+
+bool track_start_orientation(track_state_t *state)
+{
+    if (!TRACK_ORIENT || !state->cal.valid) { return false; }
+    begin_orientation(state);
+    return true;
 }
 
 void track_capture_point(track_state_t *state)
@@ -327,7 +425,14 @@ void track_capture_point(track_state_t *state)
 
 bool track_previous_point(track_state_t *state)
 {
-    if (state->mode != TRACK_CALIBRATING || state->cal_redo || state->cal_point == 0U) { return false; }
+    if (state->mode != TRACK_CALIBRATING) { return false; }
+    if (state->cal_orient) {
+        if (state->orient_pose == 0U) { return false; }
+        state->orient_pose--;
+        state->cal_capturing = false;
+        return true;
+    }
+    if (state->cal_redo || state->cal_point == 0U) { return false; }
     state->cal_point--;
     state->cal_capturing = false;
     return true;
@@ -335,9 +440,12 @@ bool track_previous_point(track_state_t *state)
 
 bool track_accept_calibration(track_state_t *state)
 {
-    if (state->mode != TRACK_CALIBRATING || !state->cal_redo || !state->fitted.valid) { return false; }
+    if (state->mode != TRACK_CALIBRATING || state->cal_orient || !state->cal_redo || !state->fitted.valid) {
+        return false;
+    }
     state->cal = state->fitted;
-    track_stop(state);
+    if (state->cal_then_orient) { begin_orientation(state); }
+    else { track_stop(state); }
     return true;
 }
 
@@ -397,9 +505,11 @@ static track_event_t finish_calibration(track_state_t *state)
         state->cal_redo = true;
         return TRACK_EVENT_CAL_REDO;
     }
+    const bool then_orient = state->cal_then_orient;
     track_stop(state);
     if (!fitted) { return TRACK_EVENT_CAL_FAILED; }
     state->cal = state->fitted;
+    if (then_orient) { begin_orientation(state); }
     return TRACK_EVENT_CAL_DONE;
 }
 
@@ -446,6 +556,163 @@ static track_event_t calibrate(track_state_t *state, track_cam_point_t a, track_
     if (!state->cal_redo && ++state->cal_point < TRACK_CAL_POINTS) { return TRACK_EVENT_CAL_POINT_SAVED; }
     state->cal_redo = false;
     return finish_calibration(state);
+}
+
+/* A ball's distance from the band center: while calibrating the orientation, the
+   average of the times both cameras saw it, if any; otherwise the calibrated one. */
+static float ball_distance(const track_state_t *state, unsigned kind)
+{
+    if (state->mode == TRACK_CALIBRATING && state->cal_orient && state->distance_count[kind] > 0U) {
+        return state->distance_sum[kind] / (float)state->distance_count[kind];
+    }
+    return state->orient.distance_mm[kind];
+}
+
+/* Calibrated, with the band located: locates each ball and measures the angles
+   (state->raw). A ball both cameras see is located from both; one only one camera
+   sees, at its distance from the band center. */
+static void measure_orientation(track_state_t *state)
+{
+    static float ball[TRACK_NUM_SIGS][3];
+    const float center[3] = { state->hand.x, state->hand.y, state->hand.z };
+    const bool learning = state->mode == TRACK_CALIBRATING && state->cal_orient;
+    uint8_t located = 0;
+    for (unsigned c = 0; c < TRACK_NUM_SIGS; c++) {
+        const uint32_t bit = PIXY_SIG(c + 1U);
+        if ((TRACK_REQUEST_SIGMAP & bit) == 0U) { continue; }
+        const unsigned kind = (TRACK_SIG_BIT(TRACK_KNUCKLE_TOP) & bit) ? TRACK_ORIENT_TOP :
+                              (TRACK_SIG_BIT(TRACK_KNUCKLE_BOTTOM) & bit) ? TRACK_ORIENT_BOTTOM : TRACK_ORIENT_RING;
+        const track_cam_point_t *a = &state->balls[0][c], *b = &state->balls[1][c];
+        if (a->seen && b->seen) {
+            const float pixel[2][2] = { { a->x, a->y }, { b->x, b->y } };
+            float mismatch;
+            if (!track_triangulate(&state->cal, pixel, ball[c], &mismatch) || mismatch > TRACK_BALL_MISMATCH_PX) {
+                continue;
+            }
+            located |= (uint8_t)bit;
+            if (learning) {
+                float dx = ball[c][0] - center[0], dy = ball[c][1] - center[1], dz = ball[c][2] - center[2];
+                state->distance_sum[kind] += sqrtf(dx * dx + dy * dy + dz * dz);
+                state->distance_count[kind]++;
+            }
+        } else if (a->seen || b->seen) {
+            const track_cam_point_t *one = a->seen ? a : b;
+            const float pixel[2] = { one->x, one->y }, distance = ball_distance(state, kind);
+            if (distance > 0.0f && track_on_sphere(state->cal.cam[a->seen ? 0 : 1], pixel, center, distance, ball[c])) {
+                located |= (uint8_t)bit;
+            }
+        }
+    }
+    const float *top = (located & TRACK_SIG_BIT(TRACK_KNUCKLE_TOP)) ?
+                       ball[TRACK_SIG_INDEX(TRACK_KNUCKLE_TOP)] : 0;
+    const float *bottom = (located & TRACK_SIG_BIT(TRACK_KNUCKLE_BOTTOM)) ?
+                          ball[TRACK_SIG_INDEX(TRACK_KNUCKLE_BOTTOM)] : 0;
+    track_orient_measure(center, (const float (*)[3])ball, (uint8_t)(located & TRACK_SIGMAP), top, bottom,
+                         &state->raw);
+}
+
+/* Combines the readings for one orientation pose: each ball measured in at
+   least half of them. Returns false if the pose lacks what it is for: a wrist
+   ball to turn the hand, a knuckle ball to tilt it, either for pose 0. */
+static bool combine_pose(track_state_t *state, track_orient_raw_t *pose)
+{
+    const unsigned n = TRACK_ORIGIN_SAMPLES, need = (n + 1U) / 2U;
+    pose->wrist = 0;
+    pose->top = pose->bottom = false;
+    for (unsigned c = 0; c < TRACK_ORIENT_SIGS; c++) {
+        float sx = 0.0f, sy = 0.0f;
+        unsigned count = 0;
+        for (unsigned i = 0; i < n; i++) {
+            const track_orient_raw_t *r = &state->orient_reading[i];
+            if (!(r->wrist & (1U << c))) { continue; }
+            sx += sinf(r->ball_deg[c] / 57.2957795f);
+            sy += cosf(r->ball_deg[c] / 57.2957795f);
+            count++;
+        }
+        pose->ball_deg[c] = 0.0f;
+        if (count < need) { continue; }
+        pose->ball_deg[c] = atan2f(sx, sy) * 57.2957795f;
+        pose->wrist |= (uint8_t)(1U << c);
+    }
+    for (unsigned k = 0; k < 2U; k++) {
+        float values[TRACK_ORIGIN_SAMPLES], spread;
+        unsigned count = 0;
+        for (unsigned i = 0; i < n; i++) {
+            const track_orient_raw_t *r = &state->orient_reading[i];
+            if (k == 0U ? r->top : r->bottom) { values[count++] = k == 0U ? r->top_deg : r->bottom_deg; }
+        }
+        float angle = count >= need ? middle_average(values, count, count / 4U, &spread) : 0.0f;
+        if (k == 0U) { pose->top = count >= need; pose->top_deg = angle; }
+        else { pose->bottom = count >= need; pose->bottom_deg = angle; }
+    }
+
+    float roll, pitch;
+    track_orient_pose(state->orient_pose, &roll, &pitch);
+    const bool wrist = pose->wrist != 0U, knuckle = pose->top || pose->bottom;
+    if (roll != 0.0f) { return wrist; }
+    if (pitch != 0.0f) { return knuckle; }
+    return wrist || knuckle;
+}
+
+/* Fits the orientation. Each part that fits replaces the old one. */
+static track_event_t finish_orientation(track_state_t *state)
+{
+    track_orient_cal_t fitted;
+    bool any = track_orient_fit(state->orient_saved, &fitted, &state->orient_roll_rms, &state->orient_pitch_rms);
+    float distance[TRACK_ORIENT_DISTANCES];
+    for (unsigned k = 0; k < TRACK_ORIENT_DISTANCES; k++) { distance[k] = ball_distance(state, k); }
+    track_stop(state);
+    if (!any) { return TRACK_EVENT_ORIENT_FAILED; }
+    memcpy(state->orient.distance_mm, distance, sizeof(distance));
+    if (fitted.roll_gain != 0.0f) {
+        state->orient.roll_gain = fitted.roll_gain;
+        memcpy(state->orient.ball_deg, fitted.ball_deg, sizeof(fitted.ball_deg));
+    }
+    if (fitted.pitch_gain != 0.0f) {
+        state->orient.pitch_gain = fitted.pitch_gain;
+        state->orient.top_deg = fitted.top_deg;
+        state->orient.bottom_deg = fitted.bottom_deg;
+    }
+    return TRACK_EVENT_ORIENT_DONE;
+}
+
+/* The arm shows the current pose at home; after Enter, the angles are averaged. */
+static track_event_t calibrate_orientation(track_state_t *state, bool fresh)
+{
+    track_orient_pose(state->orient_pose, &state->roll, &state->pitch);
+    state->x = TRACK_HOME_X_MM;
+    state->y = TRACK_HOME_Y_MM;
+    state->z = TRACK_HOME_Z_MM;
+    if (!state->cal_capturing) { return TRACK_EVENT_NONE; }
+
+    if (state->located && fresh) { state->orient_reading[state->samples++] = state->raw; }
+    if (state->samples < TRACK_ORIGIN_SAMPLES) {
+        if (++state->polls < TRACK_ORIGIN_MAX_POLLS) { return TRACK_EVENT_NONE; }
+        state->cal_capturing = false;
+        return TRACK_EVENT_ORIENT_NOT_SEEN;
+    }
+    state->cal_capturing = false;
+    if (!combine_pose(state, &state->orient_saved[state->orient_pose])) { return TRACK_EVENT_ORIENT_NOT_SEEN; }
+    if (++state->orient_pose < TRACK_ORIENT_POSES) { return TRACK_EVENT_ORIENT_POSE_SAVED; }
+    return finish_orientation(state);
+}
+
+/* Following: roll and pitch from the angles measured, smoothed. Pitch uses the
+   roll measured now, or the last one. */
+static void follow_orientation(track_state_t *state)
+{
+    const float alpha = (float)(TRACK_EMA_ALPHA);
+    float roll, pitch;
+    if (track_orient_roll(&state->orient, &state->raw, &roll)) {
+        roll = limit(roll, -180.0f, 180.0f);
+        state->roll = state->roll_set ? state->roll + alpha * (roll - state->roll) : roll;
+        state->roll_set = state->roll_now = true;
+    }
+    if (track_orient_pitch(&state->orient, &state->raw, state->roll_set ? state->roll : 0.0f, &pitch)) {
+        pitch = limit(pitch, -90.0f, 90.0f);
+        state->pitch = state->pitch_set ? state->pitch + alpha * (pitch - state->pitch) : pitch;
+        state->pitch_set = state->pitch_now = true;
+    }
 }
 
 /* Band position from both cameras. Returns false if calibrated and the pixels
@@ -500,12 +767,22 @@ track_event_t track_update(track_state_t *state, track_cam_point_t a, track_cam_
     state->disagree = false;
     state->z_gap_change = 0.0f;
     state->mismatch_px = 0.0f;
+    state->roll_now = state->pitch_now = false;
+    memset(&state->raw, 0, sizeof(state->raw));
     if (state->located) { state->located = locate(state, a, b); }
+    if (TRACK_ORIENT && state->located && state->cal.valid) { measure_orientation(state); }
 
+    bool orientation = false;   /* roll and pitch go in the packet */
     if (state->mode == TRACK_CAPTURING) {
         event = capture_origin(state, a.fresh && b.fresh);
         valid = event == TRACK_EVENT_ORIGIN_SET;
+    } else if (state->mode == TRACK_CALIBRATING && state->cal_orient) {
+        event = calibrate_orientation(state, a.fresh && b.fresh);
+        valid = orientation = true;
     } else if (state->mode == TRACK_CALIBRATING) {
+        /* The hand stays level and palm down while the positions are matched. */
+        state->roll = state->pitch = 0.0f;
+        orientation = TRACK_ORIENT;
         event = calibrate(state, a, b);
         valid = true;   /* the arm goes to the point whether the band is seen or not */
     } else if (state->mode == TRACK_FOLLOWING && state->located) {
@@ -515,15 +792,24 @@ track_event_t track_update(track_state_t *state, track_cam_point_t a, track_cam_
             state->disagree = max_change > 0.0f && state->z_gap_change > max_change;
         }
         valid = !state->disagree;
-        if (valid && (a.fresh || b.fresh)) { follow(state); }
+        if (valid && (a.fresh || b.fresh)) {
+            follow(state);
+            if (TRACK_ORIENT && state->cal.valid) { follow_orientation(state); }
+        }
         valid = valid && state->target_set;
     }
 
+    const bool roll = valid && (orientation || state->roll_now);
+    const bool pitch = valid && (orientation || state->pitch_now);
     position->flags = (uint8_t)((valid ? TRACK_POS_VALID : 0U) |
                                 (a.seen ? TRACK_POS_CAM_A : 0U) |
-                                (b.seen ? TRACK_POS_CAM_B : 0U));
+                                (b.seen ? TRACK_POS_CAM_B : 0U) |
+                                (roll ? TRACK_POS_ROLL : 0U) |
+                                (pitch ? TRACK_POS_PITCH : 0U));
     position->x_mm = (int16_t)lroundf(state->x);
     position->y_mm = (int16_t)lroundf(state->y);
     position->z_mm = (int16_t)lroundf(state->z);
+    position->roll_ddeg = roll ? (int16_t)lroundf(state->roll * 10.0f) : 0;
+    position->pitch_ddeg = pitch ? (int16_t)lroundf(state->pitch * 10.0f) : 0;
     return event;
 }

@@ -67,6 +67,13 @@ kin_status_t kin_solve_level(kin_polar_t target, kin_joints_t *joints,
 kin_status_t kin_solve_level_preferred(kin_polar_t target, kin_hand_orientation_t preferred,
                                        kin_joints_t *joints, kin_units_t *units, kin_hand_t *hand);
 
+/* kin_solve_level_preferred, then the hand turned roll_deg (servo 2, from palm
+   down) and tilted pitch_deg (servo 3, from level, + = fingers up). Each is
+   limited to its servo's range instead of failing. Only the forward hand
+   orientation is turned and tilted; backward stays level and palm down. */
+kin_status_t kin_solve_hand(kin_polar_t target, kin_hand_orientation_t preferred, float roll_deg,
+                            float pitch_deg, kin_joints_t *joints, kin_units_t *units, kin_hand_t *hand);
+
 kin_status_t kin_joints_to_units(const kin_joints_t *joints, kin_units_t *units);
 void kin_forward(const kin_joints_t *joints, float *x, float *y, float *z);
 kin_limits_t kin_limits(void);

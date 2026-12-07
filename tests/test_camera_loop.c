@@ -103,7 +103,7 @@ bool xbee_send(const uint8_t *data, size_t len)
 /* Returns each image once, then busy until the next one, like a Pixy2. */
 void pixy_frame_update(uint8_t cam, uint8_t sigmap, pixy_cam_frame_t *frame)
 {
-    assert(cam < PIXY_NUM_CAMS && sigmap == TRACK_SIGMAP);
+    assert(cam < PIXY_NUM_CAMS && sigmap == TRACK_REQUEST_SIGMAP);
     int8_t result = read_result == NULL ? 0 : read_result(cam, ms_now(), reads++);
     bool new_image = false;
     while (next_image_us[cam] <= now_us) {
@@ -131,6 +131,10 @@ void pixy_frame_update(uint8_t cam, uint8_t sigmap, pixy_cam_frame_t *frame)
         if (band_pixel != NULL) { band_pixel(cam, ms_now(), &x, &y); }
         frame->count = 1;
         frame->blocks[0] = (pixy_block_t){ 1, x, y, 12, 12, 0, 0 };
+#if TRACK_ORIENT
+        /* The top knuckle ball, just beyond the band. */
+        frame->blocks[frame->count++] = (pixy_block_t){ TRACK_KNUCKLE_TOP, x, (uint16_t)(y - 20U), 8, 8, 0, 0 };
+#endif
     }
 }
 
@@ -349,6 +353,70 @@ static void test_calibration(void)
     assert(strstr(output, "CHECK: cameras disagree by "));
 }
 
+#if TRACK_ORIENT
+/* With knuckle balls: o before calibrating, c going on to the orientation poses,
+   s during them, then following. */
+static void test_orientation_keys(void)
+{
+    cams[0] = look(650, 60, 160, 0, 0, 0, 90, -0.1);
+    cams[1] = look(120, -570, -90, 20, 0, 30, -35, -0.1);
+    static char list[TRACK_CAL_POINTS + 6U];
+    list[0] = 'o';
+    list[1] = 'c';
+    memset(&list[2], '\r', TRACK_CAL_POINTS);
+    list[TRACK_CAL_POINTS + 2U] = 's';
+    list[TRACK_CAL_POINTS + 3U] = '\r';
+    list[TRACK_CAL_POINTS + 4U] = '\0';
+    keys = list;
+    key_ms[0] = 500U;
+    for (unsigned i = 1; i <= TRACK_CAL_POINTS + 1U; i++) { key_ms[i] = 1000U + 1500U * (i - 1U); }
+    const uint32_t stop_ms = key_ms[TRACK_CAL_POINTS + 1U] + 1000U, follow_ms = stop_ms + 1000U;
+    key_ms[TRACK_CAL_POINTS + 2U] = stop_ms;
+    key_ms[TRACK_CAL_POINTS + 3U] = follow_ms;
+    user_moves_ms = follow_ms;
+    const float spot[3] = { 130.0f, -40.0f, 60.0f };
+    memcpy(user_spot[0], spot, sizeof(spot));
+    memcpy(user_spot[1], spot, sizeof(spot));
+    band_pixel = user_band;
+    b_wrong_from_ms = UINT32_MAX;
+    run(follow_ms + 2000U);
+
+    assert(strstr(output, "Hand orientation: wrist balls (the band) for roll, servo 2; knuckle balls S5 (top) "
+                          "S7 (bottom) for pitch, servo 3. Orientation not calibrated (o)."));
+    assert(strstr(output, "Calibrate the cameras first (press c): the orientation needs them."));
+    assert(strstr(output, "Then the arm shows 8 hand poses for the hand's orientation (o runs only those)."));
+    assert(strstr(output, "#define TRACK_CALIBRATION {"));
+    assert(strstr(output, "The camera calibration is in use now. Next, the hand's orientation (s skips it)."));
+    assert(strstr(output, "Pose 1 of 8: the arm's hand palm down, level. When it stops"));
+    assert(strstr(output, "-> orientation pose 1 of 8 (palm down, level), located:"));
+    assert(strstr(output, " top 30/30"));
+    assert(strstr(output, "Orientation calibration stopped. The camera calibration and the previous orientation "
+                          "calibration (if any) are in use."));
+    assert(strstr(output, "Following: the arm goes") && !strstr(output, "TRACK_ORIENT_CALIBRATION {"));
+
+    /* Points and poses: the arm's hand level and palm down; following: no
+       orientation until it is calibrated. */
+    unsigned points = 0, poses = 0, following = 0;
+    for (unsigned i = 0; i < packet_count; i++) {
+        const track_position_t *q = &packets[i].p;
+        const uint32_t t = packets[i].t;
+        if (t >= key_ms[1] + 100U && t < key_ms[TRACK_CAL_POINTS + 1U]) {
+            assert((q->flags & (TRACK_POS_VALID | TRACK_POS_ROLL | TRACK_POS_PITCH)) ==
+                   (TRACK_POS_VALID | TRACK_POS_ROLL | TRACK_POS_PITCH) && q->roll_ddeg == 0 && q->pitch_ddeg == 0);
+            points++;
+        } else if (t >= key_ms[TRACK_CAL_POINTS + 1U] + 700U && t < stop_ms) {
+            assert((q->flags & (TRACK_POS_ROLL | TRACK_POS_PITCH)) == (TRACK_POS_ROLL | TRACK_POS_PITCH));
+            assert(q->x_mm == TRACK_HOME_X_MM && q->y_mm == TRACK_HOME_Y_MM && q->z_mm == TRACK_HOME_Z_MM);
+            poses++;
+        } else if (t >= follow_ms + 600U && valid(i)) {
+            assert((q->flags & (TRACK_POS_ROLL | TRACK_POS_PITCH)) == 0U);
+            following++;
+        }
+    }
+    assert(points > 400U && poses > 5U && following > 20U);
+}
+#endif
+
 int main(void)
 {
     unsigned good, bad;
@@ -368,6 +436,14 @@ int main(void)
     }
     count(0, 20000, &good, &bad);
     assert(good == 0U);                 /* nothing is valid before Enter */
+#if TRACK_ORIENT
+    assert(strstr(output, "A S1 (158,104) top 30/30  B S1 (158,104) top 30/30  band"));
+    assert(strstr(output, "press Enter to set the origin") && !strstr(output, "read error"));
+    test_orientation_keys();
+    printf("PASS: camera loop with knuckle balls: orientation keys and messages, c going on to the poses, "
+           "s during them\n");
+    return 0;
+#endif
     assert(strstr(output, "A S1 (158,104) 30/30  B S1 (158,104) 30/30  band"));
     assert(strstr(output, "press Enter to set the origin") && !strstr(output, "read error"));
 

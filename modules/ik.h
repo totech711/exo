@@ -15,6 +15,11 @@ bool ik_init(void);
    rejection reason without moving. Returns whether it moved. */
 bool ik_move_to_xyz(float x, float y, float z);
 
+/* The same, with the robotic hand palm down (servo 3 tilted
+   ARM_HAND_PALM_DOWN_PITCH_DEG from level), then turned roll_deg (servo 2) and
+   tilted pitch_deg (servo 3, + = fingers up), each limited to its servo's range. */
+bool ik_move_to_pose(float x, float y, float z, float roll_deg, float pitch_deg);
+
 typedef enum {
     IK_STEP_NO_POSE,    /* starting pose unknown: use ik_move_to_xyz() first */
     IK_STEP_REJECTED,   /* unreachable without changing hand orientation, or not sent */
@@ -30,6 +35,13 @@ typedef enum {
    does not raise the speed. Each step starts from where the last one should
    end; real servo positions are not measured. */
 ik_step_t ik_step_to_xyz(float x, float y, float z, uint16_t period_ms, uint16_t move_ms);
+
+/* The same, with the robotic hand palm down (servo 3 tilted
+   ARM_HAND_PALM_DOWN_PITCH_DEG from level), then turned roll_deg (servo 2) and
+   tilted pitch_deg (servo 3, + = fingers up), each limited to its servo's range
+   (kin_solve_hand). Servos 2 and 3 keep to the speed limit too. */
+ik_step_t ik_step_to_pose(float x, float y, float z, float roll_deg, float pitch_deg,
+                          uint16_t period_ms, uint16_t move_ms);
 
 /* Prints the last commanded positions of servos 2..6. */
 void ik_print_position(void);

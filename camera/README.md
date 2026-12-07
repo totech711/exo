@@ -38,8 +38,13 @@ UART, while the camera board uses that channel for SPI.
   `include/hand_track.h`). After calibrating (**c** on the debug UART: the arm
   visits 18 points and the user matches each with the band), each camera has a
   fitted camera model (`source/track_calibrate.c`). The arm target is then the
-  matching arm position, whatever the cameras' placement and rotation. Paste the
-  printed line into `include/track_calibration.h` to keep it. Without calibration,
+  matching arm position, whatever the cameras' placement and rotation.
+  `../scripts/camera-terminal.py` saves the printed line into
+  `include/track_calibration.h`, so later builds start calibrated. With knuckle
+  balls (`TRACK_KNUCKLE_TOP`, `TRACK_KNUCKLE_BOTTOM`), the band's balls also give
+  the hand's roll and the knuckle balls its pitch (`source/hand_orient.c`):
+  **c** goes on to 8 hand poses after the points, **o** runs only those, and
+  their line is saved the same way. Without calibration,
   the target is relative to an origin set with Enter. Sends a position packet (`../library/track_packet.h`)
   over XBee every 50 ms (`source/xbee.c`, interrupt driven; timed by
   `source/cam_clock.c`, which uses SysTick) and prints a summary twice a second. It

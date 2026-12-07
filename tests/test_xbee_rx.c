@@ -61,8 +61,8 @@ static void receive(uint8_t byte)
 
 int main(void)
 {
-    const track_position_t first = { 106, TRACK_POS_CAM_A | TRACK_POS_CAM_B, 117, 0, 43 };
-    const track_position_t second = { 107, TRACK_POS_VALID, 120, -30, 60 };
+    const track_position_t first = { 106, TRACK_POS_CAM_A | TRACK_POS_CAM_B, 117, 0, 43, 0, 0 };
+    const track_position_t second = { 107, TRACK_POS_VALID | TRACK_POS_ROLL | TRACK_POS_PITCH, 120, -30, 60, 450, -125 };
     uint8_t packet[TRACK_PKT_POSITION_SIZE];
     track_position_t got;
     xbee_report_t report;
@@ -91,6 +91,7 @@ int main(void)
         assert(xbee_get_position(&got));
         assert(got.seq == sent[n]->seq && got.flags == sent[n]->flags);
         assert(got.x_mm == sent[n]->x_mm && got.y_mm == sent[n]->y_mm && got.z_mm == sent[n]->z_mm);
+        assert(got.roll_ddeg == sent[n]->roll_ddeg && got.pitch_ddeg == sent[n]->pitch_ddeg);
         assert(!xbee_get_position(&got));
     }
 

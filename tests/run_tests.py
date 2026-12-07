@@ -70,7 +70,8 @@ with tempfile.TemporaryDirectory(prefix="exo-servo-test-") as directory:
             "-I", str(root / "tests/stubs"), "-I", str(root / "camera/include"),
             "-I", str(root / "library"), "-I", str(root),
             *settings,
-            str(root / "camera/source/hand_track.c"), str(root / "camera/source/track_calibrate.c"),
+            str(root / "camera/source/hand_track.c"), str(root / "camera/source/hand_orient.c"),
+            str(root / "camera/source/track_calibrate.c"),
             str(root / "library/track_packet.c"),
             str(root / "modules/kinematics.c"), str(root / "modules/arm_calibration.c"),
             str(root / "tests/test_hand_track.c"), "-o", str(executable), "-lm",
@@ -87,22 +88,39 @@ with tempfile.TemporaryDirectory(prefix="exo-servo-test-") as directory:
             "-I", str(root / "tests/stubs"), "-I", str(root / "camera/include"),
             "-I", str(root / "library"), "-I", str(root),
             *settings,
-            str(root / "camera/source/hand_track.c"), str(root / "camera/source/track_calibrate.c"),
+            str(root / "camera/source/hand_track.c"), str(root / "camera/source/hand_orient.c"),
+            str(root / "camera/source/track_calibrate.c"),
             str(root / "library/track_packet.c"),
             str(root / "tests/test_calibration.c"), "-o", str(executable), "-lm",
         ], check=True)
         subprocess.run([str(executable)], check=True)
 
+    executable = Path(directory) / "test_orientation"
+    orient_saved = "{ 1.05, 12, 80.5, 150, 214, 1000, 290, 1000, 1.1, 9.5, -9.25, 20.5, 52.25, 51 }"
+    for settings in [[], ["-DTRACK_ORIGIN_SAMPLES=4"], [f"-DTRACK_ORIENT_CALIBRATION={orient_saved}"]]:
+        subprocess.run(compiler + [
+            "-std=c99", "-Wall", "-Wextra", "-Werror",
+            "-I", str(root / "tests/stubs"), "-I", str(root / "camera/include"),
+            "-I", str(root / "library"), "-I", str(root),
+            "-DTRACK_S1=1", "-DTRACK_S2=1", "-DTRACK_S3=1", "-DTRACK_S4=1", "-DTRACK_S6=1",
+            "-DTRACK_KNUCKLE_TOP=5", "-DTRACK_KNUCKLE_BOTTOM=7", *settings,
+            str(root / "camera/source/hand_track.c"), str(root / "camera/source/hand_orient.c"),
+            str(root / "camera/source/track_calibrate.c"), str(root / "library/track_packet.c"),
+            str(root / "tests/test_orientation.c"), "-o", str(executable), "-lm",
+        ], check=True)
+        subprocess.run([str(executable)], check=True)
+
     executable = Path(directory) / "test_camera_loop"
-    subprocess.run(compiler + [
-        "-std=gnu99", "-Wall", "-Wextra", "-Werror", "-DPIXY_TEST=0", "-DTRACK_S1=1", "-DTRACK_S2=1",
-        "-I", str(root / "tests/stubs"), "-I", str(root / "camera/include"),
-        "-I", str(root / "library"), "-I", str(root),
-        str(root / "camera/source/hand_track.c"), str(root / "camera/source/track_calibrate.c"),
-        str(root / "library/track_packet.c"),
-        str(root / "tests/test_camera_loop.c"), "-o", str(executable), "-lm",
-    ], check=True)
-    subprocess.run([str(executable)], check=True)
+    for knuckles in [[], ["-DTRACK_KNUCKLE_TOP=5", "-DTRACK_KNUCKLE_BOTTOM=7"]]:
+        subprocess.run(compiler + [
+            "-std=gnu99", "-Wall", "-Wextra", "-Werror", "-DPIXY_TEST=0", "-DTRACK_S1=1", "-DTRACK_S2=1", *knuckles,
+            "-I", str(root / "tests/stubs"), "-I", str(root / "camera/include"),
+            "-I", str(root / "library"), "-I", str(root),
+            str(root / "camera/source/hand_track.c"), str(root / "camera/source/hand_orient.c"),
+            str(root / "camera/source/track_calibrate.c"), str(root / "library/track_packet.c"),
+            str(root / "tests/test_camera_loop.c"), "-o", str(executable), "-lm",
+        ], check=True)
+        subprocess.run([str(executable)], check=True)
 
     executable = Path(directory) / "test_track"
     subprocess.run(compiler + [
@@ -114,11 +132,13 @@ with tempfile.TemporaryDirectory(prefix="exo-servo-test-") as directory:
     subprocess.run([str(executable)], check=True)
 
     executable = Path(directory) / "test_ik_step"
-    for speed in [60, 30, 10, 240]:
+    # The last one: a hand whose palm faces along servo 2's axis (palm down 90
+    # degrees below level).
+    for speed, palm_down in [(60, 0), (30, 0), (10, 0), (240, 0), (60, -90)]:
         subprocess.run(compiler + [
             "-std=c99", "-Wall", "-Wextra", "-Werror",
             "-I", str(root / "tests/stubs"), "-I", str(root),
-            "-DAPP_TRACK", f"-DARM_SPEED_DEG_S={speed}",
+            "-DAPP_TRACK", f"-DARM_SPEED_DEG_S={speed}", f"-DARM_HAND_PALM_DOWN_PITCH_DEG={palm_down}",
             str(root / "modules/ik.c"), str(root / "modules/kinematics.c"),
             str(root / "modules/arm_calibration.c"),
             str(root / "tests/test_ik_step.c"), "-o", str(executable), "-lm",
@@ -144,3 +164,5 @@ with tempfile.TemporaryDirectory(prefix="exo-servo-test-") as directory:
             "-o", str(executable),
         ], check=True)
         subprocess.run([str(executable)], check=True)
+
+    subprocess.run(["python3", "-m", "unittest", "-q", str(root / "tests/test_camera_terminal.py")], check=True)

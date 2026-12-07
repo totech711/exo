@@ -140,6 +140,51 @@ static unsigned go(float x, float y, float z)
     return n;
 }
 
+/* Turns and tilts the hand at (x, y, z) until it is there: only servos 2 and
+   3 move, within the speed limit. Returns the steps taken. */
+static unsigned turn_to(float x, float y, float z, float roll, float pitch)
+{
+    const uint16_t base = position[ARM_BASE_ID], shoulder = position[ARM_SHOULDER_ID], elbow = position[ARM_ELBOW_ID];
+    unsigned n = 0;
+    for (;;) {
+        uint16_t before[7];
+        memcpy(before, position, sizeof(before));
+        ik_step_t result = ik_step_to_pose(x, y, z, roll, pitch, PERIOD, MOVE);
+        assert(result == IK_STEP_MOVING || result == IK_STEP_ARRIVED);
+        if (result == IK_STEP_ARRIVED) { break; }
+        assert(++n < 500U);
+        for (unsigned i = 3; i < 5U; i++) {
+            float degrees;
+            assert(arm_servo_speed_distance(ids[i], before[ids[i]], position[ids[i]], &degrees));
+            assert(degrees <= ARM_SPEED_DEG_S * PERIOD / 1000.0f + 0.001f);
+        }
+    }
+    assert(position[ARM_BASE_ID] == base && position[ARM_SHOULDER_ID] == shoulder && position[ARM_ELBOW_ID] == elbow);
+    return n;
+}
+
+/* Servo 3's units for the hand at (x, y, z) palm down (ARM_HAND_PALM_DOWN_PITCH_DEG
+   from level) and tilted pitch degrees, and servo 2's for roll degrees, each
+   limited to its servo's angles. */
+static uint16_t tilted(float x, float y, float z, float pitch)
+{
+    kin_joints_t joints;
+    kin_units_t units;
+    kin_hand_t hand;
+    assert(kin_solve_level_preferred(kin_cartesian_to_polar(x, y, z), KIN_HAND_FORWARD, &joints, &units, &hand) == KIN_OK);
+    uint16_t out;
+    float angle = hand.wrist.angle * 180.0f / PI + (float)(ARM_HAND_PALM_DOWN_PITCH_DEG) + pitch;
+    assert(arm_servo_position(ARM_WRIST_ID, fminf(fmaxf(angle, -120.0f), 110.0f), &out));
+    return out;
+}
+
+static uint16_t turned(float roll)
+{
+    uint16_t out;
+    assert(arm_servo_position(ARM_ROLL_ID, fminf(fmaxf(ARM_HAND_FORWARD_ROLL_DEG + roll, 0.0f), 236.0f), &out));
+    return out;
+}
+
 static float random_between(float low, float high) { return low + (high - low) * ((float)rand() / (float)RAND_MAX); }
 
 int main(void)
@@ -226,9 +271,40 @@ int main(void)
     assert(base < 45.0f && elbow < -30.0f && low_rho > 85.0f && tilt < 8.0f);
     assert(low_z > -15.0f && high_z < 110.0f);
 
+    /* Roll and pitch: from level, the hand first tilts to palm down; then servos
+       2 and 3 turn from there, within the speed limit, and stop at their servos'
+       limits instead of failing. */
+    go(117, 0, 43);
+    const uint16_t level = position[ARM_WRIST_ID];
+    turn_to(117, 0, 43, 0.0f, 0.0f);
+    const uint16_t palm_down = position[ARM_WRIST_ID];
+    float palm_down_deg, level_deg;
+    assert(arm_servo_angle(ARM_WRIST_ID, palm_down, &palm_down_deg) && arm_servo_angle(ARM_WRIST_ID, level, &level_deg));
+    assert(fabsf(palm_down_deg - level_deg - (float)(ARM_HAND_PALM_DOWN_PITCH_DEG)) < 0.5f);
+    assert(palm_down == tilted(117, 0, 43, 0.0f) && position[ARM_ROLL_ID] == 0U);
+    unsigned turning = turn_to(117, 0, 43, 90.0f, 0.0f);
+    assert(position[ARM_ROLL_ID] == turned(90.0f) && position[ARM_WRIST_ID] == palm_down);
+    float roll_ms;
+    assert(arm_servo_speed_distance(ARM_ROLL_ID, 0, turned(90.0f), &roll_ms));
+    roll_ms *= 1000.0f / ARM_SPEED_DEG_S;
+    assert(turning >= (unsigned)ceilf(roll_ms / PERIOD) && turning <= (unsigned)ceilf(roll_ms / PERIOD) + 2U);
+    turn_to(117, 0, 43, 90.0f, 30.0f);
+    assert(position[ARM_WRIST_ID] == tilted(117, 0, 43, 30.0f) && position[ARM_WRIST_ID] > palm_down);
+    turn_to(117, 0, 43, 45.0f, -25.0f);
+    assert(position[ARM_ROLL_ID] == turned(45.0f) && position[ARM_WRIST_ID] == tilted(117, 0, 43, -25.0f));
+    turn_to(117, 0, 43, -30.0f, 300.0f);                    /* past both limits */
+    assert(position[ARM_ROLL_ID] == 0U && position[ARM_WRIST_ID] == ARM_WRIST_UNITS_MAX);
+    turn_to(117, 0, 43, 0.0f, 0.0f);
+    assert(position[ARM_ROLL_ID] == 0U && position[ARM_WRIST_ID] == palm_down);
+    /* Moving with the hand turned keeps it turned. */
+    turn_to(117, 0, 43, 60.0f, 10.0f);
+    while (ik_step_to_pose(130, 40, 60, 60.0f, 10.0f, PERIOD, MOVE) == IK_STEP_MOVING) {}
+    assert(position[ARM_ROLL_ID] == turned(60.0f) && position[ARM_WRIST_ID] == tilted(130, 40, 60, 10.0f));
+
     printf("PASS: %u deg/s synchronized steps, speed limit, exact arrival, reversal (sweep %u steps, ideal %u); "
            "random target changes: wrist z %.1f..%.1f mm, %.1f..%.1f mm from the base axis, "
-           "hand tilt up to %.1f deg, base within %.1f deg, no flips; servos within %.1f units of a straight path\n",
+           "hand tilt up to %.1f deg, base within %.1f deg, no flips; servos within %.1f units of a straight path; "
+           "roll and pitch turn servos 2 and 3 within their limits\n",
            (unsigned)ARM_SPEED_DEG_S, sweep, ideal, low_z, high_z, low_rho, high_rho, tilt, base, worst_path_error);
     return 0;
 }

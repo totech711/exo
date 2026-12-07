@@ -26,9 +26,10 @@ XMC_USIC_CH_t test_terminal_uart;
 #define FIRST_MOVE 5000U
 
 typedef struct { uint32_t t; uint8_t flags; int16_t x, y, z; } event_t;
-typedef struct { uint32_t t; int x, y, z; bool full; int result; } call_t;
+typedef struct { uint32_t t; int x, y, z; float roll, pitch; bool full; int result; } call_t;
 
 static const event_t *events;
+static const int16_t (*turns)[2];   /* NULL, or each event's roll and pitch (tenths of a degree) */
 static size_t event_count, next_event;
 static uint32_t now, end;
 static track_position_t mailbox;
@@ -37,6 +38,7 @@ static call_t calls[4096];
 static size_t call_count;
 static bool pose_known, reject_steps, reject_full;
 static int arm[3];
+static int arm_turn[2];     /* the simulated hand's roll and pitch, degrees */
 static uint32_t delivered_at, reports;
 static char output[16384];
 static size_t output_length;
@@ -46,7 +48,8 @@ static void receive(void)
 {
     while (next_event < event_count && events[next_event].t <= now) {
         const event_t *e = &events[next_event++];
-        mailbox = (track_position_t){ (uint8_t)next_event, e->flags, e->x, e->y, e->z };
+        const int16_t roll = turns ? turns[next_event - 1U][0] : 0, pitch = turns ? turns[next_event - 1U][1] : 0;
+        mailbox = (track_position_t){ (uint8_t)next_event, e->flags, e->x, e->y, e->z, roll, pitch };
         mailbox_full = true;
     }
 }
@@ -88,30 +91,39 @@ bool xbee_get_position(track_position_t *position)
     return true;
 }
 
-static void record(float x, float y, float z, bool full, int result)
+static void record(float x, float y, float z, float roll, float pitch, bool full, int result)
 {
     assert(call_count < sizeof(calls) / sizeof(calls[0]));
-    calls[call_count++] = (call_t){ now, (int)x, (int)y, (int)z, full, result };
+    calls[call_count++] = (call_t){ now, (int)x, (int)y, (int)z, roll, pitch, full, result };
     assert(track_in_range((int)x, (int)y, (int)z));
 }
 
-bool ik_move_to_xyz(float x, float y, float z)
+bool ik_move_to_pose(float x, float y, float z, float roll, float pitch)
 {
     assert(!pose_known);
-    record(x, y, z, true, 0);
+    record(x, y, z, roll, pitch, true, 0);
     if (reject_full) { return false; }
     for (uint32_t i = 0; i < FIRST_MOVE; i++) { ++now; receive(); }
     arm[0] = (int)x; arm[1] = (int)y; arm[2] = (int)z;
+    arm_turn[0] = (int)lroundf(roll); arm_turn[1] = (int)lroundf(pitch);
     pose_known = true;
     return true;
 }
 
-ik_step_t ik_step_to_xyz(float x, float y, float z, uint16_t period_ms, uint16_t move_ms)
+/* The sweep test moves the level hand. */
+bool ik_move_to_xyz(float x, float y, float z)
+{
+    return ik_move_to_pose(x, y, z, 0.0f, 0.0f);
+}
+
+/* The simulated arm moves 5 mm per step along each axis, and turns the hand
+   5 degrees per step. */
+ik_step_t ik_step_to_pose(float x, float y, float z, float roll, float pitch, uint16_t period_ms, uint16_t move_ms)
 {
     assert(period_ms == STEP && move_ms == STEP + OVERLAP);
     if (!pose_known) { return IK_STEP_NO_POSE; }
     if (reject_steps) {
-        record(x, y, z, false, IK_STEP_REJECTED);
+        record(x, y, z, roll, pitch, false, IK_STEP_REJECTED);
         return IK_STEP_REJECTED;
     }
     const int target[3] = { (int)x, (int)y, (int)z };
@@ -121,8 +133,19 @@ ik_step_t ik_step_to_xyz(float x, float y, float z, uint16_t period_ms, uint16_t
         if (d != 0) { arrived = false; }
         arm[i] += d > 5 ? 5 : d < -5 ? -5 : d;
     }
-    record(x, y, z, false, arrived ? IK_STEP_ARRIVED : IK_STEP_MOVING);
+    const int turn[2] = { (int)lroundf(roll), (int)lroundf(pitch) };
+    for (int i = 0; i < 2; i++) {
+        int d = turn[i] - arm_turn[i];
+        if (d != 0) { arrived = false; }
+        arm_turn[i] += d > 5 ? 5 : d < -5 ? -5 : d;
+    }
+    record(x, y, z, roll, pitch, false, arrived ? IK_STEP_ARRIVED : IK_STEP_MOVING);
     return arrived ? IK_STEP_ARRIVED : IK_STEP_MOVING;
+}
+
+ik_step_t ik_step_to_xyz(float x, float y, float z, uint16_t period_ms, uint16_t move_ms)
+{
+    return ik_step_to_pose(x, y, z, 0.0f, 0.0f, period_ms, move_ms);
 }
 
 void ik_print_position(void) {}
@@ -149,6 +172,7 @@ static void run(const event_t *list, size_t count, uint32_t until)
     output_length = 0;
     output[0] = '\0';
     memset(arm, 0, sizeof(arm));
+    memset(arm_turn, 0, sizeof(arm_turn));
     if (setjmp(finished) == 0) { track_run(); }
 
     /* In every test: steps are at least STEP ms apart. */
@@ -355,6 +379,80 @@ static void test_rejected_step(void)
     assert(strstr(output, "target rejected; holding until it changes"));
 }
 
+/* Roll and pitch: steps carry them, the arm turns the hand even when the
+   position stays, keeps the last ones while packets leave them out, and ignores
+   changes under 2 degrees. */
+#define TURNED (VALID | TRACK_POS_ROLL | TRACK_POS_PITCH)
+
+static int16_t stream_turns[512][2];
+
+static void test_orientation(void)
+{
+    size_t n = 0;
+    stream_turns[n][0] = stream_turns[n][1] = 0;
+    stream[n++] = (event_t){ 10, VALID, HOME };
+    for (uint32_t t = 5040; t < 10000; t += 80) {
+        int16_t roll = 300, pitch = -150;                 /* 30 and -15 degrees */
+        uint8_t flags = TURNED;
+        if (t >= 7000) { flags = VALID; roll = pitch = 0; }               /* left out: kept */
+        if (t >= 8000) { flags = TURNED; roll = 310; pitch = -150; }      /* under 2 degrees */
+        if (t >= 8500) { roll = 600; }
+        stream_turns[n][0] = roll;
+        stream_turns[n][1] = pitch;
+        stream[n++] = (event_t){ t, flags, HOME };
+    }
+    turns = stream_turns;
+    run(stream, n, 10000);
+    turns = NULL;
+    assert(arm_turn[0] == 60 && arm_turn[1] == -15);
+    assert(arm[0] == TRACK_HOME_X_MM && arm[1] == TRACK_HOME_Y_MM && arm[2] == TRACK_HOME_Z_MM);
+    const call_t *last = NULL;
+    assert(steps(5040, 5600, &last) >= 5U && last->roll == 30.0f && last->pitch == -15.0f);
+    for (size_t i = 1; i < call_count; i++) {
+        assert(calls[i].roll == 0.0f || calls[i].roll == 30.0f || calls[i].roll == 60.0f);
+        if (calls[i].t >= 7000U && calls[i].t < 8500U) { assert(calls[i].roll == 30.0f && calls[i].pitch == -15.0f); }
+    }
+    assert(steps(7000, 8500, NULL) == 0U);              /* already there: nothing to do */
+    assert(steps(8500, 9200, &last) >= 5U && last->roll == 60.0f);
+    assert(strstr(output, ", roll 30 pitch -15, there, ") && strstr(output, ", roll 60 pitch -15, "));
+
+    /* Packets without roll and pitch: no orientation in the reports. */
+    n = make_stream(9000, go_80, always);
+    run(stream, n, 9000);
+    assert(!strstr(output, "roll") && arm_turn[0] == 0 && arm_turn[1] == 0);
+}
+
+/* With nothing new to say for 5 s, the arm says its status again. */
+static uint8_t cameras_unread(uint32_t t) { (void)t; return 0U; }
+
+static void test_status_repeats(void)
+{
+    /* Packets every 80 ms that are never valid (the cameras cannot be read):
+       the hold message at the first packet (10 ms), then at 5010, 10010,
+       15010 and 20010 ms. */
+    size_t n = 0;
+    for (uint32_t t = 10; t < 21000; t += 80) {
+        stream[n++] = (event_t){ t, cameras_unread(t), HOME };
+    }
+    run(stream, n, 21000);
+    assert(call_count == 0U);
+    assert(count_text("not following; holding (camera A: no ball, camera B: no ball)") == 5U);
+    assert(count_text("see the camera terminal") == 5U && count_text("no packet") == 0U);
+
+    /* Arrived and still: the movement report again, with the packet rate. */
+    n = make_stream(21000, go_80, always);
+    run(stream, n, 21000);
+    assert(count_text("mm, there, ") >= 3U);
+    const char *last = output;
+    for (const char *q = output; (q = strstr(q, "mm, there, ")) != NULL; q++) { last = q; }
+    assert(strncmp(last, "mm, there, 12 packets/s", 23) == 0 || strncmp(last, "mm, there, 13 packets/s", 23) == 0);
+
+    /* Messages more often than that: no repeats. */
+    n = make_stream(9000, go_80, flicker);
+    run(stream, n, 9000);
+    assert(count_text("following the ball") + count_text("not following; holding") <= 11U);
+}
+
 static void test_sweep(void)
 {
     events = NULL;
@@ -367,6 +465,7 @@ static void test_sweep(void)
     output_length = 0;
     output[0] = '\0';
     memset(arm, 0, sizeof(arm));
+    memset(arm_turn, 0, sizeof(arm_turn));
     sweep_mode = true;
     if (setjmp(finished) == 0) { track_sweep_run(); }
     sweep_mode = false;
@@ -410,8 +509,11 @@ int main(void)
     test_newest_target();
     test_hold();
     test_rejected_step();
+    test_status_repeats();
+    test_orientation();
     test_sweep();
     printf("PASS: arm takes short steps to the newest target, reverses, holds when not valid, "
-           "out of range, rejected or after %u ms without packets, reports link problems; sweep test\n", HOLD);
+           "out of range, rejected or after %u ms without packets, reports link problems, repeats its "
+           "status after 5 s of silence, follows roll and pitch; sweep test\n", HOLD);
     return 0;
 }

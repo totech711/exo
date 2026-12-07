@@ -7,8 +7,12 @@ After the camera board was plugged in, J-Link enumeration reported both IDs:
 
 | Role | J-Link probe serial | Mac serial terminal port | Firmware |
 | --- | --- | --- | --- |
-| Robotic arm | `591215224` | `/dev/cu.usbmodem0005912152241` | Repository root, `DEMO=track` (paired launch) or `DEMO=ik` |
+| Robotic arm | `591215250` | `/dev/cu.usbmodem0005912152501` | Repository root, `DEMO=track` (paired launch) or `DEMO=ik` |
 | Pixy cameras | `591214369` | `/dev/cu.usbmodem0005912143691` | `camera/`, `PIXY_TEST=0` (tracking) or `1` (diagnostic) |
+
+**December 6, 2026:** the arm circuitry moved to the board with probe
+`591215250` (it was `591215224`). The debug launches were regenerated with
+`python3 scripts/setup-dual-debug.py --arm-serial 591215250 --camera-serial 591214369`.
 
 These are two XMC4700 boards, each connected to the Mac through its X101 debug
 USB connector. The J-Link serial selects the board for programming/debugging;
@@ -46,18 +50,29 @@ torque-off command. Independent **Exo: Arm board (JLink)** and
 **Exo: Launch (JLink)** entry in this workspace is bound to the arm probe and
 still stops at `main`.
 
-Open two terminal tabs at 115200 baud for the application I/O:
+Open two terminal tabs at 115200 baud for the application I/O. Each command
+first quits any program still using that port (for example an old `screen`
+session), then opens it:
 
 ```sh
-screen /dev/cu.usbmodem0005912152241 115200
+lsof -t /dev/cu.usbmodem0005912152501 | xargs kill; sleep 1; screen /dev/cu.usbmodem0005912152501 115200
 ```
 
 ```sh
-screen /dev/cu.usbmodem0005912143691 115200
+lsof -t /dev/cu.usbmodem0005912143691 | xargs kill; sleep 1; python3 scripts/camera-terminal.py
 ```
+
+The camera board's terminal is a small program that works like screen (Ctrl+C
+quits) and also saves each completed calibration; see **Keeping it** below.
+`screen /dev/cu.usbmodem0005912143691 115200` still works, without the saving.
 
 In the paired launch the first terminal shows each arm move; the second shows
-what each camera sees and the position sent, about twice a second. With
+what each camera sees and the position sent, about twice a second. The arm
+prints when something changes, and repeats its status after 5 s with nothing
+new: while holding, for example `not following; holding (camera A: no ball,
+camera B: no ball)`; when still at its target, the `target … there` line with
+the packet rate. So a terminal opened after the startup messages shows
+something within 5 s (`TRACK_STATUS_REPEAT_MS` in `modules/track.c`). With
 `DEMO=ik` the first terminal accepts IK coordinates instead.
 Quit each `screen` session with Ctrl-A, K, Y (Ctrl-A, D only detaches it and
 keeps the port busy; reattach with `screen -r`). Only one serial-terminal
@@ -66,8 +81,9 @@ probe before starting the paired launch.
 
 ## Camera-to-arm tracking over XBee
 
-The first step of [hand tracking](hand-tracking-markers.md): hand position
-(INFO1) only. Roll and pitch are not sent yet.
+[Hand tracking](hand-tracking-markers.md): hand position (INFO1), and with the
+camera calibration, the hand's roll (servo 2) and pitch (servo 3). See
+**Hand orientation** below.
 
 **Wiring.** Each board has an XBee on USIC2 channel 0 at 9600 baud, 8N1:
 camera board TX on **P5.0**, arm board RX on **P5.1** (P5.0 is its TX, unused).
@@ -167,6 +183,28 @@ to each other, as long as both see the whole hand area.
    size and direction of your hand area. Afterwards the board combines both cameras'
    pixels into an arm position directly.
 
+**Point order.** The terminal names each point as it comes up. Points 10–18
+repeat points 1–9 in the same order (`TRACK_CAL_ROUNDS` = 2). Positions are the
+wrist axis in arm mm (x forward, y left, z up):
+
+| Points | Name | x, y, z (mm) |
+| --- | --- | --- |
+| 1 and 10 | home (middle) | 117, 0, 43 |
+| 2 and 11 | forward, left, up | 137, 70, 76 |
+| 3 and 12 | forward, right, up | 137, −70, 76 |
+| 4 and 13 | back, right, up | 97, −70, 76 |
+| 5 and 14 | back, left, up | 97, 70, 76 |
+| 6 and 15 | back, left, down | 97, 70, 10 |
+| 7 and 16 | back, right, down | 97, −70, 10 |
+| 8 and 17 | forward, right, down | 137, −70, 10 |
+| 9 and 18 | forward, left, down | 137, 70, 10 |
+
+Home is the middle of the tracking range on every axis (`library/track_range.h`).
+The corners are home ± 20 mm in x, ± 70 mm in y and ± 33 mm in z
+(`TRACK_CAL_DX_MM`, `TRACK_CAL_DY_MM`, `TRACK_CAL_DZ_MM` in
+`camera/include/hand_track.h`). The order comes from the `spot` table in
+`camera/source/hand_track.c`.
+
 | Key | During calibration |
 | --- | --- |
 | **Enter** | Save this point (both cameras must see the band) |
@@ -174,7 +212,8 @@ to each other, as long as both see the whole hand area.
 | **a** | Use the calibration even though a point is being redone |
 | **s** | Stop; the previous calibration (or none) stays in use |
 | **c** | Start again (also starts it the first time) |
-| **u** | Outside calibration: drop the calibration until reset |
+| **o** | Calibrate only the hand orientation (needs the camera calibration) |
+| **u** | Outside calibration: drop the calibration, and the orientation, until reset |
 
 **Matching the arm.** The terminal names each point with the arm's directions:
 forward = reaching out (+x), left = the arm's left (+y), up = +z. What matters is
@@ -207,11 +246,83 @@ found: with 18 points the bad point was found in 99% of simulated cases, and wit
 9 points in 75%. Set the number of rounds with `TRACK_CAL_ROUNDS` (1 to 3) in
 `camera/Makefile`.
 
-**Keeping it.** The calibration is used as soon as it finishes, until reset. To
-keep it, copy the printed `#define TRACK_CALIBRATION { … }` line to the end of
-`camera/include/track_calibration.h` and rebuild. The camera board then starts
-calibrated ("Calibrated (saved in track_calibration.h)"). **Calibrate again after
-moving or turning a camera.**
+**Keeping it.** The calibration is used as soon as it finishes. Each completed
+calibration (finished, or accepted with **a**) prints a
+`#define TRACK_CALIBRATION { … }` line, and each completed orientation
+calibration a `#define TRACK_ORIENT_CALIBRATION { … }` line.
+`scripts/camera-terminal.py` writes each at the end of
+`camera/include/track_calibration.h`, replacing the previous line of the same
+kind and keeping the other, and says "Saved the … to …". Every F5 rebuilds the camera firmware, so the next run starts
+calibrated ("Calibrated (saved in track_calibration.h)"). A calibration that is
+stopped with **s** or fails prints no line, so the saved one stays. With screen,
+paste the line there yourself. To start uncalibrated, delete the line (**u**
+drops the calibration only until reset). **Calibrate again after moving or
+turning a camera.**
+
+### Hand orientation (servo 2 roll, servo 3 pitch)
+
+With knuckle balls set (`TRACK_KNUCKLE_TOP`, `TRACK_KNUCKLE_BOTTOM` in
+`camera/Makefile`; S5 and S7 by default), **c** goes on after the 18 points: the
+camera calibration is saved and in use, then the arm goes home and shows 8 hand
+poses. **o** runs only the poses, keeping the camera calibration. At each pose,
+hold the band where your hand matches home, turn and tilt your hand like the
+arm's, hold still and press **Enter**. **s** during the poses keeps the camera
+calibration and the previous orientation calibration.
+
+| Pose | The arm's hand | Calibrates |
+| --- | --- | --- |
+| 1 | palm down, level | both |
+| 2, 3, 4 | turned 45°, 90°, 135° | roll (servo 2) |
+| 5, 6, 7, 8 | fingers up 40°, up 20°, down 20°, down 40° | pitch (servo 3) |
+
+Turn the way the arm's hand turns, or the mirror of it if you face the arm; the
+calibration learns which. It also learns where each band ball sits around the
+wrist, so the color order on the band does not matter. The result shows each
+part's typical error and which balls it uses: "Roll (servo 2): typical error 3
+degrees, from wrist balls S1 S2 S4". A part that does not fit (for example, the
+hand did not turn) keeps its previous calibration. If neither fits, nothing
+changes.
+
+**Seeing the balls.** Both cameras must see the band. A ball that only one
+camera sees is placed at its distance from the band center, learned while both
+cameras saw it, so each ball needs only one camera after that. Start palm down
+with the top knuckle ball in both cameras' view. **Mount both cameras above hand
+height**: a camera below the hand sees the palm-side ball while the other sees the
+back, and at the first pose neither ball is then in both views. During the poses
+the status line shows what is located: `-> orientation pose 3 of 8 (hand turned
+90 degrees), located: S1 S4 top`.
+
+**Following.** The status line adds the hand's roll and pitch when measured:
+`-> arm 117 0 43, roll 35, pitch -10`. Without wrist balls the roll holds, and
+without knuckle balls the pitch holds; the position goes on. The arm moves servos
+2 and 3 at the same speed limit as the rest. Servo 2's palm-down position is at
+the end of its travel, so it turns only one way (up to about 236°); turning the
+other way stays at palm down. Servo 3 stops at its limits. Only the forward hand
+orientation is turned and tilted.
+
+**Mounting the robotic hand** (remounted December 6, 2026). The palm must be
+parallel to servo 2's axis, with the fingers pointing out along the arm. Then
+servo 2 turns the hand like a forearm and servo 3 tilts it like a wrist, so your
+roll and pitch map straight onto them, and palm down is the level hand. To mount
+it at the angle the code expects:
+
+1. Start the IK terminal (**Exo: Launch (JLink)**, `DEMO=ik`, F5 twice) and type
+   `117 0 43`: the arm goes home with the hand level and servo 2 at 0, its
+   palm-down position (`ARM_HAND_FORWARD_ROLL_DEG`).
+2. Attach the hand palm down, fingers pointing out along the arm.
+3. Type `2 390` (about 90°): the hand turns onto its side. `2 0` turns it back.
+
+Servo 2 turns only one way from palm down, up to about 236°, which suits a
+forearm: from palm down it mostly turns one way, toward thumb up and palm up.
+If you mirror the arm, match the arm's turn the mirror way; calibration learns
+which. If palm down ends up at another servo 2 position, set
+`ARM_HAND_FORWARD_ROLL_DEG` in `modules/arm_config.h` to that angle (and
+`ARM_HAND_BACKWARD_ROLL_DEG` to 180° more).
+
+`ARM_HAND_PALM_DOWN_PITCH_DEG` (root `Makefile`) is servo 3's tilt from level for
+palm down: 0 for this mount. The first mount had the palm facing along servo 2's
+axis; that needed −90, and servo 2 could then only spin the hand about the palm,
+never tip it onto its side, so roll could not be mirrored.
 
 **Following.** Calibrated, **Enter** starts following without an origin, and the
 arm goes to the position matching the band. The status line shows
@@ -478,7 +589,7 @@ starts, so **turn servo power on before resetting it**:
 
 The origin is lost whenever the camera board restarts, including every launch.
 Until it is set, the arm receives packets but holds. A calibration is lost too,
-unless it was pasted into `camera/include/track_calibration.h`. To calibrate with
+unless it was saved in `camera/include/track_calibration.h`. To calibrate with
 servo power on, follow steps 1–3, then press **c** instead of Enter. The arm
 moves slowly to the first point, then follows the steps above.
 
@@ -626,3 +737,27 @@ following within 4 mm, and that the printed line gives back the same calibration
 The Debug firmware built from a clean copy without warnings: 37 KB flash and an
 8 KB stack. With the ARM compiler, the deepest calibration path uses about 2.5 KB
 of stack, so the 2 KB default would have overflowed.
+
+**Hand orientation, December 5, 2026** (not yet run on the boards).
+`tests/test_orientation.c` simulates the five wrist balls (unevenly spaced) and
+the two knuckle balls on a hand that turns and tilts, the same turned and tilted
+cameras, and a hand area scaled per axis. A ball counts as seen by a camera only
+when its side faces that camera. Results:
+
+| Case | Roll error | Pitch error |
+| --- | --- | --- |
+| Exact ball positions, user turning the same way or mirrored | 0° | under 1° |
+| Balls 2 mm off, user's hand 4° off at each pose | 3.4° RMS | 3.5° RMS |
+| Full c run with simulated cameras, then 300 random poses over the whole range | 2.8° RMS | 2.2° RMS |
+
+All 300 following poses gave both roll and pitch. The tests also cover a pose
+not saved while the knuckle balls are covered, **o** alone with a mirrored user,
+a user who does not move (fails, previous kept), **s** during the poses after
+**c**, covered balls while following, and loading a saved line. The camera loop
+test, built with knuckle balls, checks the messages and packets for **o** before
+calibrating, **c** going on to the poses, and **s** during them. On the arm,
+`tests/test_track.c` checks that roll and pitch go into each step, are kept when
+packets leave them out, and ignore changes under 2°; `tests/test_ik_step.c`
+checks that servos 2 and 3 turn by the right amount within the speed limit and
+stop at their limits. The camera and arm (`track`, `ik`, `sweep`) firmware built
+without warnings.

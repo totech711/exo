@@ -21,21 +21,23 @@ static void assert_same(track_position_t a, track_position_t b)
 {
     assert(a.seq == b.seq && a.flags == b.flags);
     assert(a.x_mm == b.x_mm && a.y_mm == b.y_mm && a.z_mm == b.z_mm);
+    assert(a.roll_ddeg == b.roll_ddeg && a.pitch_ddeg == b.pitch_ddeg);
 }
 
 int main(void)
 {
-    const track_position_t sample = { 0xDE, TRACK_POS_VALID | TRACK_POS_CAM_B, 125, -80, 300 };
+    const track_position_t sample = { 0xDE, TRACK_POS_VALID | TRACK_POS_CAM_B | TRACK_POS_ROLL | TRACK_POS_PITCH,
+                                      125, -80, 300, 900, -255 };
     uint8_t pkt[TRACK_PKT_POSITION_SIZE];
-    assert(track_packet_encode(&sample, pkt) == 14U);
+    assert(track_packet_encode(&sample, pkt) == 18U);
     const uint8_t expected[] = {
-        0xA5, 0x5A, 0x51, 0xDE, 0x07, 0x05, 0x7D, 0x00, 0xB0, 0xFF, 0x2C, 0x01,
-        0x00, 0x00
+        0xA5, 0x5A, 0x51, 0xDE, 0x0B, 0x1D, 0x7D, 0x00, 0xB0, 0xFF, 0x2C, 0x01,
+        0x84, 0x03, 0x01, 0xFF
     };
     uint16_t sum = 0;
-    for (size_t i = 2; i < 12; i++) { sum += expected[i]; }
-    assert(memcmp(pkt, expected, 12) == 0);
-    assert(pkt[12] == (sum & 0xFF) && pkt[13] == (sum >> 8));
+    for (size_t i = 2; i < 16; i++) { sum += expected[i]; }
+    assert(memcmp(pkt, expected, 16) == 0);
+    assert(pkt[16] == (sum & 0xFF) && pkt[17] == (sum >> 8));
 
     track_parser_t parser;
     track_position_t got[8];
@@ -44,7 +46,7 @@ int main(void)
     assert_same(got[0], sample);
 
     /* Leading noise, repeated first sync byte, two packets back to back. */
-    track_position_t second = { 0xDF, 0, INT16_MIN, INT16_MAX, 0 };
+    track_position_t second = { 0xDF, 0, INT16_MIN, INT16_MAX, 0, INT16_MAX, INT16_MIN };
     uint8_t stream[64];
     size_t n = 0;
     const uint8_t noise[] = { 0x00, 0x5A, 0xA5, 0xA5 };
@@ -87,6 +89,6 @@ int main(void)
         }
     }
 
-    printf("PASS: position packet layout, checksum, resync, corruption, foreign packets, noise\n");
+    printf("PASS: position packet layout with roll and pitch, checksum, resync, corruption, foreign packets, noise\n");
     return 0;
 }
