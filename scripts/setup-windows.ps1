@@ -31,7 +31,7 @@ function Select-Tool([string]$Label, [object[]]$Candidates, [string]$Override) {
     return (Resolve-Path -LiteralPath $valid[0]).Path.Replace('\', '/')
 }
 
-$roots = @('C:\Infineon\Tools', 'C:\ModusToolbox', "$env:USERPROFILE\ModusToolbox", "$env:USERPROFILE\Applications") |
+$roots = @('C:\Infineon\Tools', 'C:\ModusToolbox', "$env:USERPROFILE\ModusToolbox", "$env:USERPROFILE\Infineon\Tools", "$env:USERPROFILE\Applications") |
     Where-Object { Test-Path -LiteralPath $_ -PathType Container }
 $makeCandidates = @(foreach ($root in $roots) {
     Get-ChildItem -LiteralPath $root -Filter 'make.exe' -File -Recurse -ErrorAction SilentlyContinue |

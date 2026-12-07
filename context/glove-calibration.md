@@ -77,6 +77,15 @@ python3 scripts/glove-terminal.py
 screen /dev/cu.usbmodem0005912152241 115200
 ```
 
+On Windows (PowerShell, from the repo folder; needs `python -m pip install pyserial`),
+the glove terminal finds the glove board's COM port by its J-Link serial number,
+and PuTTY opens the hand board's port (see Device Manager → Ports, e.g. COM5):
+
+```powershell
+python scripts\glove-terminal.py
+putty -serial COM5 -sercfg 115200,8,n,1,N
+```
+
 The glove terminal works like screen: keys go to the board, Ctrl+C or Ctrl+]
 quits. If it says the port is in use, a screen session still has it: close it
 (Ctrl+A, then K, then Y) or find it with `lsof /dev/cu.usbmodem0005912152501`.

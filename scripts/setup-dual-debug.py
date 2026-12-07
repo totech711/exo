@@ -152,6 +152,22 @@ def configure(workspace, main_root, partner_root, main_serial, partner_serial, p
     return result, partner_vscode
 
 
+def previous_serials(workspace_path, partner_root, launch_name):
+    """The J-Link serials an earlier run wrote, or None for any it cannot read."""
+    def read(path, name):
+        try:
+            data = json.loads(Path(path).read_text())
+            configurations = data.get("launch", data).get("configurations", [])
+            for configuration in configurations:
+                if name is None or configuration.get("name") == name:
+                    serial = str(configuration.get("serialNumber", ""))
+                    return serial if re.fullmatch(r"[0-9]+", serial) else None
+        except (OSError, ValueError, AttributeError):
+            pass
+        return None
+    return read(workspace_path, launch_name), read(partner_root.resolve() / ".vscode/launch.json", None)
+
+
 def write_with_backup(destination, data):
     if destination.exists():
         shutil.copy2(destination, str(destination) + f".{uuid.uuid4().hex}.bak")
@@ -169,13 +185,18 @@ def main():
     spec = PAIRS[args.pair]
     partner = args.partner_project or ROOT / spec["project"]
     workspace = json.loads((ROOT / "exo.local.code-workspace").read_text())
-    result, partner_vscode = configure(workspace, ROOT, partner, args.main_serial or spec["main_serial"],
-                                       args.partner_serial or spec["partner_serial"], args.pair)
+    # Without serial options, keep the boards the previous run of this setup chose.
+    previous_main, previous_partner = previous_serials(ROOT / spec["workspace"], Path(partner), spec["name"])
+    main_serial = args.main_serial or previous_main or spec["main_serial"]
+    partner_serial = args.partner_serial or previous_partner or spec["partner_serial"]
+    result, partner_vscode = configure(workspace, ROOT, partner, main_serial, partner_serial, args.pair)
     destination = ROOT / spec["workspace"]
     write_with_backup(destination, result)
     for filename, data in partner_vscode.items():
         write_with_backup(Path(partner).resolve() / ".vscode" / filename, data)
     print(f"Created {destination.name} and {Path(partner).name}/.vscode/{{launch,tasks}}.json")
+    print(f"J-Link serials: {spec['main_role'].lower()} {main_serial}, {spec['partner_role'].lower()} {partner_serial}"
+          " (change with --main-serial / --partner-serial)")
     print(f"Open the workspace in VS Code and select {spec['name']}, then F5.")
     print("Both sessions run past startup automatically unless a breakpoint is hit.")
     print("No firmware has been built, flashed, or started by this setup script.")
