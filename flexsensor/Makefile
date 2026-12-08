@@ -111,6 +111,9 @@ FLEX_CAL_SAMPLES ?= 10
 FLEX_MIN_SPAN ?= 100
 # DEMO=glove smoothing, above 0 up to 1: lower is smoother but slower, 1 is off.
 FLEX_EMA_ALPHA ?= 0.5
+# 1: glove mode only follows, with the curves in include/flex_calibration_saved.h
+# (no calibration keys). 0: the calibrating glove (c, 1-5, Enter at each pose).
+GLOVE_FIXED ?= 1
 FLEX_SENSOR_ID ?= 2
 FLEX_ADC_GROUP ?= VADC_G0
 FLEX_ADC_CHANNEL ?= 0
@@ -122,6 +125,9 @@ DEMO_LDFLAGS=
 ifeq ($(DEMO),glove)
 DEFINES+=APP_GLOVE FLEX_CAL_LEVELS=$(FLEX_CAL_LEVELS) FLEX_CAL_SAMPLES=$(FLEX_CAL_SAMPLES)
 DEFINES+=FLEX_MIN_SPAN=$(FLEX_MIN_SPAN) FLEX_EMA_ALPHA=$(FLEX_EMA_ALPHA)
+ifeq ($(GLOVE_FIXED),1)
+DEFINES+=GLOVE_FIXED_CALIBRATION
+endif
 SOURCES+=../library/finger_packet.c
 INCLUDES+=../library
 # Float printing for the calibration line, and a bigger stack than the 2 KB default.
