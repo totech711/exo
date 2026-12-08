@@ -185,10 +185,6 @@ static void handle_keys(glove_state_t *state)
     while (XMC_UART_CH_GetStatusFlag(CYBSP_DEBUG_UART_HW) & rx_flags) {
         XMC_UART_CH_ClearStatusFlag(CYBSP_DEBUG_UART_HW, rx_flags);
         char key = (char)XMC_UART_CH_GetReceivedData(CYBSP_DEBUG_UART_HW);
-#ifdef GLOVE_FIXED_CALIBRATION
-        (void)key;      /* fixed calibration: no keys, the glove always follows */
-        continue;
-#endif
         if (key == '\r' || key == '\n') {
             if (state->mode == GLOVE_CALIBRATING) {
                 if (!state->capturing) printf("\nHold still while %u readings are averaged...\n",
@@ -291,21 +287,11 @@ void glove_run(void)
 
     printf("\nGlove: 5 flex sensors (P14.0..P14.4: thumb, index, middle, ring, pinky), finger packets "
            "over XBee every %u ms\n", GLOVE_PERIOD_MS);
-#ifdef GLOVE_FIXED_CALIBRATION
-    /* Fixed calibration: follow at once with the saved curves, never calibrate. */
-    if (glove_follow(&state))
-        printf("Fixed calibration (flex_calibration_saved.h): the hand follows the glove. "
-               "Keys are ignored.\n\n");
-    else
-        printf("No calibration in flex_calibration_saved.h: the hand holds. Build with GLOVE_FIXED=0 "
-               "to calibrate.\n\n");
-#else
     if (glove_calibrated(&state))
         printf("Calibrated (saved in flex_calibration_saved.h). Enter = follow, c = calibrate again, "
                "1-5 = calibrate one finger (1 thumb .. 5 pinky), u = drop the calibration, s = stop\n\n");
     else
         printf("Not calibrated. c = calibrate, 1-5 = calibrate one finger (1 thumb .. 5 pinky), s = stop\n\n");
-#endif
 
     uint32_t sum[GLOVE_FINGERS] = { 0 };
     unsigned reads = 0, adc_errors = 0;
