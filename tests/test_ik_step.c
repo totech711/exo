@@ -267,7 +267,7 @@ int main(void)
             elbow = fmaxf(elbow, angle[2]);
         }
     }
-    assert(position[ARM_ROLL_ID] == 0U);
+    assert(position[ARM_ROLL_ID] == turned(0.0f));         /* palm down throughout */
     assert(base < 45.0f && elbow < -30.0f && low_rho > 85.0f && tilt < 8.0f);
     assert(low_z > -15.0f && high_z < 110.0f);
 
@@ -281,21 +281,28 @@ int main(void)
     float palm_down_deg, level_deg;
     assert(arm_servo_angle(ARM_WRIST_ID, palm_down, &palm_down_deg) && arm_servo_angle(ARM_WRIST_ID, level, &level_deg));
     assert(fabsf(palm_down_deg - level_deg - (float)(ARM_HAND_PALM_DOWN_PITCH_DEG)) < 0.5f);
-    assert(palm_down == tilted(117, 0, 43, 0.0f) && position[ARM_ROLL_ID] == 0U);
+    assert(palm_down == tilted(117, 0, 43, 0.0f) && position[ARM_ROLL_ID] == turned(0.0f));
     unsigned turning = turn_to(117, 0, 43, 90.0f, 0.0f);
     assert(position[ARM_ROLL_ID] == turned(90.0f) && position[ARM_WRIST_ID] == palm_down);
     float roll_ms;
-    assert(arm_servo_speed_distance(ARM_ROLL_ID, 0, turned(90.0f), &roll_ms));
+    assert(arm_servo_speed_distance(ARM_ROLL_ID, turned(0.0f), turned(90.0f), &roll_ms));
     roll_ms *= 1000.0f / ARM_SPEED_DEG_S;
-    assert(turning >= (unsigned)ceilf(roll_ms / PERIOD) && turning <= (unsigned)ceilf(roll_ms / PERIOD) + 2U);
+    /* At the speed limit; each step moves whole units, which can make it a
+       little slower. */
+    const float unit_deg = roll_ms * ARM_SPEED_DEG_S / 1000.0f / (float)(turned(90.0f) - turned(0.0f));
+    const float units_per_step = floorf(ARM_SPEED_DEG_S * PERIOD / 1000.0f / unit_deg + 0.001f);
+    const unsigned slowest = (unsigned)ceilf((float)(turned(90.0f) - turned(0.0f)) / units_per_step);
+    assert(turning >= (unsigned)ceilf(roll_ms / PERIOD) && turning <= slowest + 2U);
     turn_to(117, 0, 43, 90.0f, 30.0f);
     assert(position[ARM_WRIST_ID] == tilted(117, 0, 43, 30.0f) && position[ARM_WRIST_ID] > palm_down);
     turn_to(117, 0, 43, 45.0f, -25.0f);
     assert(position[ARM_ROLL_ID] == turned(45.0f) && position[ARM_WRIST_ID] == tilted(117, 0, 43, -25.0f));
-    turn_to(117, 0, 43, -30.0f, 300.0f);                    /* past both limits */
+    turn_to(117, 0, 43, -30.0f, 0.0f);                      /* the other way */
+    assert(position[ARM_ROLL_ID] == turned(-30.0f) && position[ARM_ROLL_ID] < turned(0.0f));
+    turn_to(117, 0, 43, -120.0f, 300.0f);                   /* past both limits */
     assert(position[ARM_ROLL_ID] == 0U && position[ARM_WRIST_ID] == ARM_WRIST_UNITS_MAX);
     turn_to(117, 0, 43, 0.0f, 0.0f);
-    assert(position[ARM_ROLL_ID] == 0U && position[ARM_WRIST_ID] == palm_down);
+    assert(position[ARM_ROLL_ID] == turned(0.0f) && position[ARM_WRIST_ID] == palm_down);
     /* Moving with the hand turned keeps it turned. */
     turn_to(117, 0, 43, 60.0f, 10.0f);
     while (ik_step_to_pose(130, 40, 60, 60.0f, 10.0f, PERIOD, MOVE) == IK_STEP_MOVING) {}

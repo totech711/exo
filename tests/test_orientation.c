@@ -88,7 +88,7 @@ static void raw_of(const hand_pose_t *h, unsigned hide, double noise_mm, track_o
 }
 
 static void fit_poses(double mirror, double noise_mm, double user_deg, bool turn, bool tilt,
-                      track_orient_cal_t *cal, bool *ok, float *roll_rms, float *pitch_rms)
+                      track_orient_cal_t *cal, bool *ok, track_orient_result_t *fit)
 {
     const double c[3] = { TRACK_HOME_X_MM, TRACK_HOME_Y_MM, TRACK_HOME_Z_MM };
     track_orient_raw_t poses[TRACK_ORIENT_POSES];
@@ -99,7 +99,7 @@ static void fit_poses(double mirror, double noise_mm, double user_deg, bool turn
         pose_hand(c, turn ? roll + user_deg * gauss() : 0.0, tilt ? pitch + user_deg * gauss() : 0.0, mirror, &h);
         raw_of(&h, 0U, noise_mm, &poses[i]);
     }
-    *ok = track_orient_fit(poses, cal, roll_rms, pitch_rms);
+    *ok = track_orient_fit(poses, cal, fit);
 }
 
 /* RMS and worst errors following random poses with random hidden balls. */
@@ -111,7 +111,7 @@ static void follow_errors(const track_orient_cal_t *cal, double mirror, double n
     *roll_worst = *pitch_worst = 0.0;
     const unsigned trials = 2000U;
     for (unsigned t = 0; t < trials; t++) {
-        double roll = uniform(-10.0, 150.0), pitch = uniform(-50.0, 50.0);
+        double roll = uniform(-90.0, 60.0), pitch = uniform(-50.0, 50.0);  /* the turns calibrated, and a bit more */
         hand_pose_t h;
         pose_hand(c, roll, pitch, mirror, &h);
         unsigned hide = (unsigned)(uniform(0.0, 128.0));
@@ -134,14 +134,19 @@ static void follow_errors(const track_orient_cal_t *cal, double mirror, double n
 
 static void test_math(void)
 {
-    /* The poses: palm down and level first; three turns, four tilts. */
+    /* The poses: palm down and level first; four turns (both ways), four tilts. */
     float roll, pitch;
     track_orient_pose(0, &roll, &pitch);
     assert(roll == 0.0f && pitch == 0.0f && strcmp(track_orient_pose_name(0), "palm down, level") == 0);
+    track_orient_pose(1, &roll, &pitch);
+    assert(roll == -30.0f && pitch == 0.0f &&
+           strcmp(track_orient_pose_name(1), "hand turned 30 degrees counterclockwise") == 0);
     track_orient_pose(3, &roll, &pitch);
-    assert(roll == 135.0f && pitch == 0.0f);
-    track_orient_pose(7, &roll, &pitch);
-    assert(roll == 0.0f && pitch == -40.0f && strcmp(track_orient_pose_name(7), "fingers down 40 degrees") == 0);
+    assert(roll == -80.0f && pitch == 0.0f);
+    track_orient_pose(4, &roll, &pitch);
+    assert(roll == 45.0f && pitch == 0.0f && strcmp(track_orient_pose_name(4), "hand turned 45 degrees clockwise") == 0);
+    track_orient_pose(8, &roll, &pitch);
+    assert(roll == 0.0f && pitch == -40.0f && strcmp(track_orient_pose_name(8), "fingers down 40 degrees") == 0);
 
     /* Exact balls: the fit finds each ball's place on the band, which way the
        user turns, and each knuckle ball's angle; following is then exact up to
@@ -150,13 +155,15 @@ static void test_math(void)
         const double mirror = m ? -1.0 : 1.0;
         track_orient_cal_t cal;
         bool ok;
-        float roll_rms, pitch_rms;
-        fit_poses(mirror, 0.0, 0.0, true, true, &cal, &ok, &roll_rms, &pitch_rms);
-        assert(ok && fabsf(cal.roll_gain - (float)mirror) < 0.001f && roll_rms < 0.01f);
+        track_orient_result_t fit;
+        fit_poses(mirror, 0.0, 0.0, true, true, &cal, &ok, &fit);
+        assert(ok && fabsf(cal.roll_gain - (float)mirror) < 0.001f && fit.roll.rms < 0.01f);
+        assert(fit.roll.fit == TRACK_ORIENT_FIT_OK && fit.roll.gain == cal.roll_gain);
+        assert(fit.pitch.fit == TRACK_ORIENT_FIT_OK && fit.pitch.gain == cal.pitch_gain);
         for (int k = 0; k < 5; k++) { assert(fabs(wrap(cal.ball_deg[wrist_sig[k] - 1U] - wrist_deg[k])) < 0.01); }
         assert(cal.ball_deg[4] == TRACK_ORIENT_UNKNOWN && cal.ball_deg[6] == TRACK_ORIENT_UNKNOWN);
         const double knuckle_deg = atan(HALF_MM / REACH_MM) * 180.0 / M_PI;
-        assert(fabsf(cal.pitch_gain - 1.0f) < 0.001f && pitch_rms < 0.01f);
+        assert(fabsf(cal.pitch_gain - 1.0f) < 0.001f && fit.pitch.rms < 0.01f);
         assert(fabs(cal.top_deg - knuckle_deg) < 0.01 && fabs(cal.bottom_deg + knuckle_deg) < 0.01);
         double rr, pr, rw, pw;
         follow_errors(&cal, mirror, 0.0, &rr, &pr, &rw, &pw);
@@ -168,23 +175,52 @@ static void test_math(void)
     /* Noise: balls 2 mm off, the user's hand 4 degrees off at each pose. */
     track_orient_cal_t cal;
     bool ok;
-    float roll_rms, pitch_rms;
-    fit_poses(1.0, 2.0, 4.0, true, true, &cal, &ok, &roll_rms, &pitch_rms);
+    track_orient_result_t fit;
+    fit_poses(1.0, 2.0, 4.0, true, true, &cal, &ok, &fit);
     assert(ok && cal.roll_gain > 0.8f && cal.roll_gain < 1.2f && cal.pitch_gain > 0.8f && cal.pitch_gain < 1.2f);
     double rr, pr, rw, pw;
     follow_errors(&cal, 1.0, 2.0, &rr, &pr, &rw, &pw);
     printf("  2 mm, 4 degree noise: fit %.1f / %.1f degrees; following roll %.1f (worst %.0f), pitch %.1f "
-           "(worst %.0f) degrees\n", (double)roll_rms, (double)pitch_rms, rr, rw, pr, pw);
+           "(worst %.0f) degrees\n", (double)fit.roll.rms, (double)fit.pitch.rms, rr, rw, pr, pw);
     assert(rr < 8.0 && pr < 6.0);
 
-    /* The user does not turn the hand: no roll, pitch still fits. Neither: fails. */
-    fit_poses(1.0, 0.0, 0.0, false, true, &cal, &ok, &roll_rms, &pitch_rms);
-    assert(ok && cal.roll_gain == 0.0f && cal.pitch_gain != 0.0f && roll_rms == 0.0f);
-    fit_poses(1.0, 0.0, 0.0, false, false, &cal, &ok, &roll_rms, &pitch_rms);
+    /* The user does not turn the hand: no roll (the hand moved too little),
+       pitch still fits. Neither: fails, and both say why. */
+    fit_poses(1.0, 0.0, 0.0, false, true, &cal, &ok, &fit);
+    assert(ok && cal.roll_gain == 0.0f && cal.pitch_gain != 0.0f);
+    assert(fit.roll.fit == TRACK_ORIENT_FIT_GAIN && fabsf(fit.roll.gain) < 0.01f);
+    assert(fit.pitch.fit == TRACK_ORIENT_FIT_OK);
+    fit_poses(1.0, 0.0, 0.0, false, false, &cal, &ok, &fit);
     assert(!ok && cal.roll_gain == 0.0f && cal.pitch_gain == 0.0f);
+    assert(fit.roll.fit == TRACK_ORIENT_FIT_GAIN && fit.pitch.fit == TRACK_ORIENT_FIT_GAIN);
+
+    /* Pose 5 turned the same way as pose 2 instead of the other way: the turns
+       do not line up, so roll is not used and says why; pitch still fits. */
+    {
+        const double c[3] = { TRACK_HOME_X_MM, TRACK_HOME_Y_MM, TRACK_HOME_Z_MM };
+        track_orient_raw_t poses[TRACK_ORIENT_POSES];
+        for (unsigned i = 0; i < TRACK_ORIENT_POSES; i++) {
+            float roll, pitch;
+            track_orient_pose(i, &roll, &pitch);
+            hand_pose_t h;
+            pose_hand(c, -fabsf(roll), pitch, 1.0, &h);
+            raw_of(&h, 0U, 0.0, &poses[i]);
+        }
+        assert(track_orient_fit(poses, &cal, &fit) && cal.roll_gain == 0.0f && cal.pitch_gain != 0.0f);
+        assert(fit.roll.fit == TRACK_ORIENT_FIT_SCATTER && fit.roll.rms > TRACK_ORIENT_MAX_ROLL_RMS);
+        assert(fit.roll.gain > TRACK_ORIENT_MIN_GAIN && fit.pitch.fit == TRACK_ORIENT_FIT_OK);
+        printf("  pose 5 turned the wrong way: roll typical error %.0f degrees, not used\n", (double)fit.roll.rms);
+
+        /* No ball measured at the poses: nothing to fit. */
+        for (unsigned i = 0; i < TRACK_ORIENT_POSES; i++) { poses[i].wrist = 0U; }
+        assert(track_orient_fit(poses, &cal, &fit) && cal.roll_gain == 0.0f);
+        assert(fit.roll.fit == TRACK_ORIENT_FIT_UNSEEN && fit.roll.gain == 0.0f && fit.roll.rms == 0.0f);
+        for (unsigned i = 0; i < TRACK_ORIENT_POSES; i++) { poses[i].top = poses[i].bottom = false; }
+        assert(!track_orient_fit(poses, &cal, &fit) && fit.pitch.fit == TRACK_ORIENT_FIT_UNSEEN);
+    }
 
     /* Not calibrated, or nothing known measured: no value. */
-    fit_poses(1.0, 0.0, 0.0, true, true, &cal, &ok, &roll_rms, &pitch_rms);
+    fit_poses(1.0, 0.0, 0.0, true, true, &cal, &ok, &fit);
     track_orient_raw_t raw = { 0 };
     raw.wrist = 1U << 4;    /* a signature that is not on the band */
     raw.top = false;
@@ -347,7 +383,7 @@ static unsigned follow_poses(track_state_t *s, double *roll_rms, double *pitch_r
         const float arm[3] = { (float)uniform(TRACK_X_MIN_MM + 10, TRACK_X_MAX_MM - 10),
                                (float)uniform(TRACK_Y_MIN_MM + 20, TRACK_Y_MAX_MM - 20),
                                (float)uniform(TRACK_Z_MIN_MM + 10, TRACK_Z_MAX_MM - 10) };
-        const double roll = uniform(0.0, 135.0), pitch = uniform(-40.0, 40.0);
+        const double roll = uniform(-80.0, 60.0), pitch = uniform(-40.0, 40.0);
         for (int i = 0; i < 20; i++) { show(s, arm, roll, pitch, &p); }
         assert(p.flags & TRACK_POS_VALID);
         if (p.flags & TRACK_POS_ROLL) {
@@ -381,13 +417,14 @@ static void test_calibration_steps(void)
     assert(run_points(&s) == TRACK_EVENT_CAL_DONE);
     assert(s.cal.valid && s.mode == TRACK_CALIBRATING && s.cal_orient && s.orient_pose == 0U);
     assert(!track_previous_point(&s));          /* not back into the points */
-    not_seen_at = 4;                            /* a tilt with the knuckle balls covered: not saved */
+    not_seen_at = 5;                            /* a tilt with the knuckle balls covered: not saved */
     assert(run_poses(&s, 3.0, false) == TRACK_EVENT_ORIENT_DONE);
     assert(s.mode == TRACK_WAITING && !s.cal_orient);
-    assert(s.orient.roll_gain > 0.7f && s.orient.roll_gain < 1.3f && s.orient_roll_rms < 10.0f);
-    assert(s.orient.pitch_gain > 0.7f && s.orient.pitch_gain < 1.5f && s.orient_pitch_rms < 8.0f);
-    printf("  c: fit %.1f / %.1f degrees, roll gain %.2f, pitch gain %.2f\n", (double)s.orient_roll_rms,
-           (double)s.orient_pitch_rms, (double)s.orient.roll_gain, (double)s.orient.pitch_gain);
+    assert(s.orient.roll_gain > 0.7f && s.orient.roll_gain < 1.3f && s.orient_fit.roll.rms < 10.0f);
+    assert(s.orient.pitch_gain > 0.7f && s.orient.pitch_gain < 1.5f && s.orient_fit.pitch.rms < 8.0f);
+    assert(s.orient_fit.roll.fit == TRACK_ORIENT_FIT_OK && s.orient_fit.pitch.fit == TRACK_ORIENT_FIT_OK);
+    printf("  c: fit %.1f / %.1f degrees, roll gain %.2f, pitch gain %.2f\n", (double)s.orient_fit.roll.rms,
+           (double)s.orient_fit.pitch.rms, (double)s.orient.roll_gain, (double)s.orient.pitch_gain);
 
     /* Following: roll and pitch with the position, all over the range. */
     assert(track_follow(&s));
@@ -399,10 +436,10 @@ static void test_calibration_steps(void)
     /* Covered balls: no roll without wrist balls, no pitch without knuckle
        balls; the position goes on. */
     hidden = 0x1FU;
-    for (int i = 0; i < 3; i++) { show(&s, home, 45.0, 20.0, &p); }
+    for (int i = 0; i < 3; i++) { show(&s, home, -45.0, 20.0, &p); }
     assert((p.flags & TRACK_POS_VALID) && !(p.flags & TRACK_POS_ROLL) && (p.flags & TRACK_POS_PITCH));
     hidden = HIDE_TOP | HIDE_BOTTOM;
-    for (int i = 0; i < 3; i++) { show(&s, home, 45.0, 20.0, &p); }
+    for (int i = 0; i < 3; i++) { show(&s, home, -45.0, 20.0, &p); }
     assert((p.flags & TRACK_POS_VALID) && (p.flags & TRACK_POS_ROLL) && !(p.flags & TRACK_POS_PITCH));
     hidden = 0;
 

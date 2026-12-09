@@ -6,6 +6,9 @@
 #include "arm_clock.h"
 #include "../library/track_range.h"
 #include "arm_config.h"
+#if defined(APP_IMU)
+#include "imu.h"
+#endif
 #include "cybsp.h"
 #include "cy_utils.h"
 #include "xmc_uart.h"
@@ -139,6 +142,10 @@ void track_run(void)
           (unsigned)TRACK_DEADBAND_MM, (unsigned)ARM_SPEED_DEG_S, (unsigned)TRACK_STEP_MS,
           (unsigned)TRACK_STEP_OVERLAP_MS);
     print("The first move is one slow move that cannot be interrupted\n");
+#if defined(APP_IMU)
+    print("Roll and pitch come from the glove IMU on this board, not from the camera board\n");
+    imu_init();
+#endif
 
     /* There is no queue: only the newest target is kept. */
     float x = 0.0f, y = 0.0f, z = 0.0f;
@@ -193,6 +200,7 @@ void track_run(void)
                     moving = true;
                     rejected = false;
                 }
+#if !defined(APP_IMU)
                 const float new_roll = (p.flags & TRACK_POS_ROLL) ? (float)p.roll_ddeg / 10.0f : roll;
                 const float new_pitch = (p.flags & TRACK_POS_PITCH) ? (float)p.pitch_ddeg / 10.0f : pitch;
                 if (fabsf(new_roll - roll) >= (float)TRACK_ORIENT_DEADBAND_DEG ||
@@ -203,6 +211,7 @@ void track_run(void)
                     rejected = false;
                 }
                 oriented = oriented || (p.flags & (TRACK_POS_ROLL | TRACK_POS_PITCH)) != 0U;
+#endif
                 status = rejected ? REJECTED : FOLLOWING;
             }
         } else if (now - last_packet >= TRACK_LINK_HOLD_MS) {
@@ -213,6 +222,25 @@ void track_run(void)
                 print_link_problem();
             }
         }
+
+#if defined(APP_IMU)
+        /* The hand's roll and pitch from the glove IMU, with the same deadband. */
+        imu_poll(now);
+        tilt_angles_t hand;
+        if (imu_angles(&hand)) {
+            const float new_roll = hand.roll_ok ? hand.roll_deg : roll;
+            if (fabsf(new_roll - roll) >= (float)TRACK_ORIENT_DEADBAND_DEG ||
+                fabsf(hand.pitch_deg - pitch) >= (float)TRACK_ORIENT_DEADBAND_DEG) {
+                roll = new_roll;
+                pitch = hand.pitch_deg;
+                oriented = true;
+                if (have_target) {
+                    moving = true;
+                    rejected = false;
+                }
+            }
+        }
+#endif
 
         bool stepped = false;
         if (status == FOLLOWING && moving && now - last_step >= TRACK_STEP_MS) {

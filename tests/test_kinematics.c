@@ -248,6 +248,62 @@ static void test_hand_orientation_selection(void)
     assert(hand.wrist.angle == saved_hand.wrist.angle && hand.wrist.units == saved_hand.wrist.units);
 }
 
+/* The hand as mounted since December 8, 2026: palm down near servo 2 = 90
+   degrees (85 since December 9, about 371), so it turns both ways; the backward
+   orientation would need palm down 180 degrees further. */
+static void test_palm_down_turned(void)
+{
+    kin_joints_t joints;
+    kin_units_t units;
+    kin_hand_t hand;
+    uint16_t palm_down;
+    assert(arm_servo_position(ARM_ROLL_ID, ARM_HAND_FORWARD_ROLL_DEG, &palm_down));
+    if (ARM_HAND_FORWARD_ROLL_DEG == 90.0f) { assert(palm_down == 392U); }
+    if (ARM_HAND_FORWARD_ROLL_DEG == 85.0f) { assert(palm_down == 371U); }
+    uint16_t out;
+    assert(!arm_servo_position(ARM_ROLL_ID, ARM_HAND_BACKWARD_ROLL_DEG, &out));
+
+    /* Only the backward orientation reaches this: it cannot be palm down. */
+    kin_polar_t target = {185.0f, 0.0f, 140.0f * PI / 180.0f};
+    assert(kin_solve_level_preferred(target, KIN_HAND_BACKWARD, &joints, &units, &hand) == KIN_ROLL_LIMIT);
+    assert(kin_solve_level_preferred(target, KIN_HAND_FORWARD, &joints, &units, &hand) != KIN_OK);
+
+    /* Around vertical, either preference gets the forward hand, palm down. */
+    for (int preferred = KIN_HAND_FORWARD; preferred <= KIN_HAND_BACKWARD; ++preferred) {
+        for (int elevation = 89; elevation <= 91; ++elevation) {
+            target.phi = elevation * PI / 180.0f;
+            assert(kin_solve_level_preferred(target, (kin_hand_orientation_t)preferred,
+                                            &joints, &units, &hand) == KIN_OK);
+            assert(hand.orientation == KIN_HAND_FORWARD && hand.roll_units == palm_down);
+        }
+    }
+
+    /* Turned both ways from palm down, up to servo 2's ends (0 and 236 degrees). */
+    target = (kin_polar_t){150.0f, 0.0f, 30.0f * PI / 180.0f};
+    if (ARM_HAND_FORWARD_ROLL_DEG == 90.0f) {
+        const struct { float roll; uint16_t units; } turns[] = {
+            { 0.0f, 392U }, { -60.0f, 148U }, { -90.0f, 0U }, { -120.0f, 0U }, { 100.0f, 808U }, { 200.0f, 1000U },
+        };
+        for (unsigned i = 0; i < sizeof(turns) / sizeof(turns[0]); i++) {
+            assert(kin_solve_hand(target, KIN_HAND_FORWARD, turns[i].roll, 0.0f, &joints, &units, &hand) == KIN_OK);
+            assert(hand.orientation == KIN_HAND_FORWARD && hand.roll_units == turns[i].units);
+        }
+    }
+    /* Any palm-down angle: the calibration poses and both ends land where
+       servo 2's table puts palm down plus the turn, stopping at its ends. */
+    const float rolls[] = { 0.0f, 45.0f, 90.0f, 135.0f, -45.0f, -60.0f,
+                            -ARM_HAND_FORWARD_ROLL_DEG, -ARM_HAND_FORWARD_ROLL_DEG - 30.0f,
+                            236.0f - ARM_HAND_FORWARD_ROLL_DEG, 200.0f };
+    for (unsigned i = 0; i < sizeof(rolls) / sizeof(rolls[0]); i++) {
+        uint16_t expected;
+        assert(arm_servo_position(ARM_ROLL_ID, fminf(fmaxf(ARM_HAND_FORWARD_ROLL_DEG + rolls[i], 0.0f), 236.0f), &expected));
+        assert(kin_solve_hand(target, KIN_HAND_FORWARD, rolls[i], 0.0f, &joints, &units, &hand) == KIN_OK);
+        assert(hand.orientation == KIN_HAND_FORWARD && hand.roll_units == expected);
+        if (rolls[i] <= -ARM_HAND_FORWARD_ROLL_DEG) { assert(expected == 0U); }
+        if (rolls[i] >= 236.0f - ARM_HAND_FORWARD_ROLL_DEG) { assert(expected == 1000U); }
+    }
+}
+
 int main(void)
 {
     test_cartesian_to_polar();
@@ -258,7 +314,13 @@ int main(void)
     test_backward_reach();
     test_limits();
     test_wrist_leveling();
-    test_hand_orientation_selection();
-    printf("PASS: polar conversion, reference pose, IK/FK round trip, rejections, elbow-down fallback, backward reach, limits, wrist leveling, hand orientation selection\n");
+    if (ARM_HAND_FORWARD_ROLL_DEG == 0.0f) {
+        /* The hand as mounted December 6-8: palm down at servo 2 = 0 */
+        test_hand_orientation_selection();
+        printf("PASS: polar conversion, reference pose, IK/FK round trip, rejections, elbow-down fallback, backward reach, limits, wrist leveling, hand orientation selection (palm down at servo 2 = 0)\n");
+    } else {
+        test_palm_down_turned();
+        printf("PASS: polar conversion, reference pose, IK/FK round trip, rejections, elbow-down fallback, backward reach, limits, wrist leveling, palm down at servo 2 = %.0f degrees turning both ways, no backward hand\n", (double)ARM_HAND_FORWARD_ROLL_DEG);
+    }
     return 0;
 }

@@ -387,9 +387,47 @@ static void test_steps(void)
     /* 53 mm past the points in x and 40 mm below them: a few mm off sideways. */
     assert(p.x_mm == TRACK_X_MAX_MM && p.z_mm == TRACK_Z_MIN_MM && abs(p.y_mm) <= 8);
 
-    /* A camera that misses the band: the arm holds. */
-    assert(track_update(&s, seen_by(0, hand), (track_cam_point_t){ 0 }, &p) == TRACK_EVENT_NONE);
-    assert(!(p.flags & TRACK_POS_VALID) && (p.flags & TRACK_POS_CAM_A) && !s.located);
+    /* A camera that misses the band: the arm goes on with the other one for
+       TRACK_ONE_CAM_MS, at the point on that camera's line of sight nearest to
+       the last position both cameras gave, then holds. */
+    const float before_at[3] = { 117.0f, 30.0f, 50.0f }, moved[3] = { 127.0f, -10.0f, 60.0f };
+    hand_of(before_at, hand);
+    for (unsigned i = 0; i < 40U; i++) { show(&s, hand, &p); }
+    const float before[3] = { s.hand.x, s.hand.y, s.hand.z };
+    hand_of(moved, hand);
+    const track_cam_point_t a_only = seen_by(0, hand), none = { 0 };
+    const unsigned allowed = TRACK_ONE_CAM_MS / TRACK_PERIOD_MS;
+    assert(allowed >= 1U);
+    for (unsigned i = 0; i < allowed; i++) {
+        assert(track_update(&s, a_only, none, &p) == TRACK_EVENT_NONE);
+        assert((p.flags & TRACK_POS_VALID) && (p.flags & TRACK_POS_CAM_A) && !(p.flags & TRACK_POS_CAM_B));
+        assert(!s.located && s.one_cam == 0 && !(p.flags & (TRACK_POS_ROLL | TRACK_POS_PITCH)));
+    }
+    float pixel[2];
+    assert(track_project(s.cal.cam[0], &s.hand.x, pixel));
+    assert(fabsf(pixel[0] - a_only.x) < 0.5f && fabsf(pixel[1] - a_only.y) < 0.5f);   /* on A's line of sight */
+    const float gone = distance(&s.hand.x, before), moved_by = distance(moved, before);
+    const float missed = distance(&s.hand.x, moved);
+    assert(gone <= moved_by + 6.0f);        /* nearest to the last position, up to the calibration error */
+    assert(missed < 0.5f * moved_by);       /* most of this move is across A's view */
+    printf("  camera B lost: a %.0f mm move followed to within %.0f mm on camera A alone\n", (double)moved_by,
+           (double)missed);
+    assert(track_update(&s, a_only, none, &p) == TRACK_EVENT_NONE);
+    assert(!(p.flags & TRACK_POS_VALID) && (p.flags & TRACK_POS_CAM_A) && !s.located && s.one_cam < 0);
+
+    /* Both again, then B alone: following again, on B. Neither: holds. */
+    show(&s, hand, &p);
+    assert((p.flags & TRACK_POS_VALID) && s.located && s.one_cam < 0);
+    assert(track_update(&s, none, seen_by(1, hand), &p) == TRACK_EVENT_NONE);
+    assert((p.flags & TRACK_POS_VALID) && (p.flags & TRACK_POS_CAM_B) && s.one_cam == 1);
+    assert(track_update(&s, none, none, &p) == TRACK_EVENT_NONE);
+    assert(!(p.flags & TRACK_POS_VALID) && s.one_cam < 0);
+
+    /* Stopped: the last position is forgotten, so following starts on both. */
+    track_stop(&s);
+    assert(track_follow(&s));
+    assert(track_update(&s, a_only, none, &p) == TRACK_EVENT_NONE);
+    assert(!(p.flags & TRACK_POS_VALID) && s.one_cam < 0);
 
     /* Stopping a new calibration keeps the old one. */
     track_start_calibration(&s);
@@ -433,8 +471,80 @@ static void test_saved(void)
 }
 #endif
 
+/* The lines scripts/camera-terminal.py sends to load a saved calibration, as the
+   board printed them: only complete ones are read. */
+static void test_parsing(void)
+{
+    static const char line[] =
+        "#define TRACK_CALIBRATION { { 0.912345678, -0.0123456789, 0.25, 157.5, 0.01, 0.987654321, -0.3, 103.5, "
+        "2.5e-05, -1e-05, 0.00123, 1 }, { -0.5, 0.75, 0.125, 160.25, 0.2, -0.1, 0.95, 99.75, -3.5e-06, 4e-06, "
+        "0.0011, 1 } }";
+    static const char orient_line[] =
+        "#define TRACK_ORIENT_CALIBRATION { 1.0625, 12.5, 80, 150.25, -145, 1000, -70, 1000, 1.125, 9.5, -9.25, "
+        "20.5, 52.25, 51 }";
+    track_calibration_t cal = { 0 };
+    assert(track_parse_calibration(line, &cal) && cal.valid);
+    assert(cal.cam[0][0] == 0.912345678f && cal.cam[0][8] == 2.5e-05f && cal.cam[1][3] == 160.25f &&
+           cal.cam[1][8] == -3.5e-06f && cal.cam[1][11] == 1.0f);
+    char text[400];
+    snprintf(text, sizeof(text), "%s  ", line);
+    assert(track_parse_calibration(text, &cal));        /* spaces after it */
+
+    track_orient_cal_t orient;
+    assert(track_parse_orientation(orient_line, &orient));
+    assert(orient.roll_gain == 1.0625f && orient.ball_deg[0] == 12.5f && orient.ball_deg[6] == 1000.0f &&
+           orient.pitch_gain == 1.125f && orient.top_deg == 9.5f && orient.bottom_deg == -9.25f &&
+           orient.distance_mm[0] == 20.5f && orient.distance_mm[2] == 51.0f);
+
+    /* Not complete: nothing is changed. */
+    const track_calibration_t before = cal;
+    const char *edits[][2] = {
+        { ", 160.25", "" },                     /* 11 numbers */
+        { "{ -0.5", "{ 7, -0.5" },              /* 13 numbers */
+        { "0.125", "0.12x" },
+        { "0.125", "nan" },
+        { "0.125", "inf" },
+        { " } }", " }" },                       /* cut off */
+        { " } }", " } } x" },                   /* more after it */
+        { "#define TRACK_CALIBRATION {", "#define TRACK_CALIBRATIONS {" },
+        { "#define TRACK_CALIBRATION {", "#define TRACK_ORIENT_CALIBRATION {" },
+        { "#define", "To keep it, #define" },
+    };
+    for (unsigned i = 0; i < sizeof(edits) / sizeof(edits[0]); i++) {
+        const char *at = strstr(line, edits[i][0]);
+        assert(at != NULL);
+        snprintf(text, sizeof(text), "%.*s%s%s", (int)(at - line), line, edits[i][1], at + strlen(edits[i][0]));
+        assert(!track_parse_calibration(text, &cal));
+        assert(memcmp(&cal, &before, sizeof(cal)) == 0);
+    }
+    const char *not_lines[] = { "#define TRACK_CALIBRATION_END", "#define TRACK_CALIBRATION", "#", "" };
+    for (unsigned i = 0; i < sizeof(not_lines) / sizeof(not_lines[0]); i++) {
+        assert(!track_parse_calibration(not_lines[i], &cal) && !track_parse_orientation(not_lines[i], &orient));
+    }
+    assert(!track_parse_orientation(line, &orient) && !track_parse_calibration(orient_line, &cal));
+    snprintf(text, sizeof(text), "%.*s }", (int)(strlen(orient_line) - 6U), orient_line);   /* 13 numbers */
+    assert(!track_parse_orientation(text, &orient));
+    snprintf(text, sizeof(text), "%.*s, 7 }", (int)(strlen(orient_line) - 2U), orient_line); /* 15 */
+    assert(!track_parse_orientation(text, &orient));
+
+    /* Loading: the camera line follows at once and drops the orientation, which
+       the orientation line then sets. */
+    static track_state_t s;
+    track_init(&s);
+    track_forget_calibration(&s);                       /* in case one is built in */
+    assert(!track_load_orientation(&s, &orient));        /* needs the cameras first */
+    track_parse_calibration(line, &cal);
+    track_load_calibration(&s, &cal);
+    assert(s.cal.valid && s.cal.cam[1][3] == 160.25f && track_follow(&s) && !s.cal_unsaved);
+    assert(track_load_orientation(&s, &orient) && s.orient.pitch_gain == 1.125f);
+    track_load_calibration(&s, &cal);
+    assert(s.orient.roll_gain == 0.0f && s.orient.pitch_gain == 0.0f);
+    printf("PASS: saved calibration lines are read only when complete, and load\n");
+}
+
 int main(void)
 {
+    test_parsing();
 #ifdef TRACK_CALIBRATION
     test_saved();
 #else

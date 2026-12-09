@@ -63,8 +63,10 @@ lsof -t /dev/cu.usbmodem0005912143691 | xargs kill; sleep 1; python3 scripts/cam
 ```
 
 The camera board's terminal is a small program that works like screen (Ctrl+C
-quits) and also saves each completed calibration; see **Keeping it** below.
-`screen /dev/cu.usbmodem0005912143691 115200` still works, without the saving.
+quits), saves every calibration as a new file in `calibration/arm/`, and loads a
+saved one with **l**; see [Saved calibrations](#saved-calibrations) below.
+`screen /dev/cu.usbmodem0005912143691 115200` still works, without saving or
+loading.
 
 In the paired launch the first terminal shows each arm move; the second shows
 what each camera sees and the position sent, about twice a second. The arm
@@ -130,7 +132,9 @@ arm target = home + scale * (band center - origin), limited to the range, then E
 - Hand axes: +x forward toward camera A, +y to the user's left, +z up. They match
   the arm's axes when the arm faces the same way as the user. If the arm faces the
   user, use negative X and Y scales to keep the same directions in the room.
-- **Both cameras must see a listed color.** Otherwise the arm holds. The camera
+- **Both cameras must see a listed color.** Otherwise the arm holds (calibrated,
+  it goes on with one camera for a moment first; see **One camera for a
+  moment** below). The camera
   terminal says why:
 
   | Camera text | Meaning |
@@ -212,8 +216,10 @@ The corners are home ± 20 mm in x, ± 70 mm in y and ± 33 mm in z
 | **a** | Use the calibration even though a point is being redone |
 | **s** | Stop; the previous calibration (or none) stays in use |
 | **c** | Start again (also starts it the first time) |
+| **p** | Start again, the points only (keeps the orientation calibration) |
 | **o** | Calibrate only the hand orientation (needs the camera calibration) |
 | **u** | Outside calibration: drop the calibration, and the orientation, until reset |
+| **l** | In `camera-terminal.py`: load a saved calibration (stops a calibration in progress) |
 
 **Matching the arm.** The terminal names each point with the arm's directions:
 forward = reaching out (+x), left = the arm's left (+y), up = +z. What matters is
@@ -246,24 +252,59 @@ found: with 18 points the bad point was found in 99% of simulated cases, and wit
 9 points in 75%. Set the number of rounds with `TRACK_CAL_ROUNDS` (1 to 3) in
 `camera/Makefile`.
 
-**Keeping it.** The calibration is used as soon as it finishes. Each completed
-calibration (finished, or accepted with **a**) prints a
-`#define TRACK_CALIBRATION { … }` line, and each completed orientation
-calibration a `#define TRACK_ORIENT_CALIBRATION { … }` line.
-`scripts/camera-terminal.py` writes each at the end of
-`camera/include/track_calibration.h`, replacing the previous line of the same
-kind and keeping the other, and says "Saved the … to …". Every F5 rebuilds the camera firmware, so the next run starts
-calibrated ("Calibrated (saved in track_calibration.h)"). A calibration that is
-stopped with **s** or fails prints no line, so the saved one stays. With screen,
-paste the line there yourself. To start uncalibrated, delete the line (**u**
-drops the calibration only until reset). **Calibrate again after moving or
-turning a camera.**
+### Saved calibrations
+
+The calibration is used as soon as it finishes. After every run that changed it
+(**c**, **p** or **o**: finished, accepted with **a**, or a **c** stopped
+during the poses, which keeps its new camera calibration), the board prints the whole calibration in use: the
+`#define TRACK_CALIBRATION { … }` line (camera models), the
+`#define TRACK_ORIENT_CALIBRATION { … }` line once the orientation is calibrated,
+then `#define TRACK_CALIBRATION_END`. `scripts/camera-terminal.py` saves each as
+a new file in `calibration/arm/` and says "Saved the calibration (…) as …":
+
+- Each is named by the time it was saved, such as `2026-12-07_15-42-10.h`
+  (`_2` is added if two land in the same second). No file is ever replaced.
+- A run stopped with **s** before anything changed saves nothing.
+
+**Startup.** `camera/Makefile` builds the camera firmware with the most recent
+file: the last of the time-named files by name (`TRACK_CALIBRATION_FILE`, read
+through `camera/include/track_calibration.h`). Without any, it uses the first
+`.h` file by name, such as one you named yourself. At every start the board
+prints which one ("Built-in calibration: calibration/arm/2026-12-07_15-42-10.h",
+or "none"). It then follows about a second later (`TRACK_START_WAIT_MS`),
+without Enter: "Calibration calibration/arm/2026-12-07_15-42-10.h: following in
+1 s". Any key in that second cancels it (**s** stays stopped, **Enter** follows
+at once). With no file it starts uncalibrated ("Not calibrated:
+calibration/arm/ had no calibration when this was built").
+
+**The most recent calibration at every restart.** The board has no storage of
+its own: a restart goes back to the calibration it was built with. So when the
+camera terminal sees the "Built-in calibration:" line and a newer file has been
+saved since that build, it sends that file during the second the board waits
+("The board started with …, so the most recent saved calibration was sent: …").
+The arm then follows it, without ever moving to the old one. If the terminal was
+not running when the board started, press **l**. `--no-auto-load` keeps the
+built-in one. To go back to an older file, delete (or move away) the newer ones.
+To build with a particular one, `make TRACK_CALIBRATION_FILE=2026-12-07_15-42-10.h`,
+or `none` for no calibration (with `--no-auto-load`, or the terminal sends the
+most recent).
+
+**Loading while running.** Press **l** in the camera terminal. It lists the
+files, marking which ones hold the orientation and which one builds start
+with. Type a name (`.h` optional) or its number and press **Enter**. The terminal
+sends the file's lines to the board, which uses them and follows at once
+("Camera calibration loaded. Following…", then "Orientation loaded…"). A file
+with no orientation line drops the orientation in use. Loading saves no new file.
+
+With screen, nothing is saved: copy the `#define` lines into a new file in
+`calibration/arm/` yourself. **u** drops the calibration only until reset.
+**Calibrate again after moving or turning a camera.**
 
 ### Hand orientation (servo 2 roll, servo 3 pitch)
 
 With knuckle balls set (`TRACK_KNUCKLE_TOP`, `TRACK_KNUCKLE_BOTTOM` in
-`camera/Makefile`; S5 and S7 by default), **c** goes on after the 18 points: the
-camera calibration is saved and in use, then the arm goes home and shows 8 hand
+`camera/Makefile`; S7 violet on top and S3 yellow below), **c** goes on after the 18 points: the
+camera calibration is saved and in use, then the arm goes home and shows 9 hand
 poses. **o** runs only the poses, keeping the camera calibration. At each pose,
 hold the band where your hand matches home, turn and tilt your hand like the
 arm's, hold still and press **Enter**. **s** during the poses keeps the camera
@@ -272,16 +313,42 @@ calibration and the previous orientation calibration.
 | Pose | The arm's hand | Calibrates |
 | --- | --- | --- |
 | 1 | palm down, level | both |
-| 2, 3, 4 | turned 45°, 90°, 135° | roll (servo 2) |
-| 5, 6, 7, 8 | fingers up 40°, up 20°, down 20°, down 40° | pitch (servo 3) |
+| 2, 3, 4 | turned 30°, 60°, 80° counterclockwise | roll (servo 2) |
+| 5 | turned 45° clockwise | roll (servo 2) |
+| 6, 7, 8, 9 | fingers up 40°, up 20°, down 20°, down 40° | pitch (servo 3) |
 
-Turn the way the arm's hand turns, or the mirror of it if you face the arm; the
-calibration learns which. It also learns where each band ball sits around the
+Counterclockwise and clockwise are as you see the arm's hand from where you
+calibrate: counterclockwise is servo 2 going down. Until December 9, 2026 poses 2
+to 4 turned 45°, 90° and 135° clockwise (servo 2 up) and pose 5 counterclockwise;
+we turn counterclockwise first, so they were flipped. Servo 2 goes only 85° down
+from palm down (`ARM_HAND_FORWARD_ROLL_DEG`), so pose 4 stops at 80°. Turn the way
+the arm's hand turns, or the mirror of it if you face the arm; the calibration
+learns which, and following then turns the arm the same way. Turning the other way
+from the arm's turn (counterclockwise while it turns clockwise) learns the mirror,
+so following turns the arm opposite to your hand. It also learns where each band ball sits around the
 wrist, so the color order on the band does not matter. The result shows each
 part's typical error and which balls it uses: "Roll (servo 2): typical error 3
-degrees, from wrist balls S1 S2 S4". A part that does not fit (for example, the
-hand did not turn) keeps its previous calibration. If neither fits, nothing
-changes.
+degrees, from wrist balls S1 S2 S4". A part that does not fit keeps its previous
+calibration, and its line says why and what is in use, for example "Roll (servo 2):
+did not fit: the poses do not line up: typical error 25 degrees, and at most 20
+fits. … The previous roll calibration is still in use, so the arm turns as before
+this run. Press o to try again." The header then says "(pitch only)" or "(roll
+only)". If neither fits, nothing changes, and both lines say why. The reasons:
+
+- **no ball located at two of the poses**: no wrist ball (roll) or knuckle ball
+  (pitch) was seen at two of the poses that turn or tilt the hand;
+- **your hand turned about 0.1 times as far as the arm's**: the hand moved much
+  less or more than the arm (0.3 to 3 times fits, `TRACK_ORIENT_MIN_GAIN`,
+  `TRACK_ORIENT_MAX_GAIN`);
+- **the poses do not line up**: a typical error over 20 degrees for roll or 15 for
+  pitch (`TRACK_ORIENT_MAX_ROLL_RMS`, `_PITCH_RMS`), for example pose 5 turned the
+  same way as pose 2 instead of clockwise, or a ball color mixed up.
+
+Until December 9, 2026 a roll that did not fit was printed like one that did,
+without the typical error, so it was easy to miss. All three runs that day (00:33,
+03:11, 04:58) kept the roll learned on December 8 at 05:59. That roll turned the
+arm's hand opposite to ours, so `calibration/arm/2026-12-09_05-24-33.h` is the
+04:58 file with only the roll gain negated (written by hand); delete it to go back.
 
 **Seeing the balls.** Both cameras must see the band. A ball that only one
 camera sees is placed at its distance from the band center, learned while both
@@ -289,35 +356,46 @@ cameras saw it, so each ball needs only one camera after that. Start palm down
 with the top knuckle ball in both cameras' view. **Mount both cameras above hand
 height**: a camera below the hand sees the palm-side ball while the other sees the
 back, and at the first pose neither ball is then in both views. During the poses
-the status line shows what is located: `-> orientation pose 3 of 8 (hand turned
+the status line shows what is located: `-> orientation pose 3 of 9 (hand turned
 90 degrees), located: S1 S4 top`.
 
 **Following.** The status line adds the hand's roll and pitch when measured:
 `-> arm 117 0 43, roll 35, pitch -10`. Without wrist balls the roll holds, and
 without knuckle balls the pitch holds; the position goes on. The arm moves servos
 2 and 3 at the same speed limit as the rest. Servo 2's palm-down position is at
-the end of its travel, so it turns only one way (up to about 236°); turning the
-other way stays at palm down. Servo 3 stops at its limits. Only the forward hand
-orientation is turned and tilted.
+85° (about 371), so from palm down it turns 85° counterclockwise and about 151° clockwise.
+Turning further stops at servo 2's limit, as servo 3 does at its limits. Only the
+forward hand orientation is turned and tilted.
 
-**Mounting the robotic hand** (remounted December 6, 2026). The palm must be
+**Mounting the robotic hand** (remounted December 6, 2026; turned on servo 2
+December 8 so it turns both ways). The palm must be
 parallel to servo 2's axis, with the fingers pointing out along the arm. Then
 servo 2 turns the hand like a forearm and servo 3 tilts it like a wrist, so your
 roll and pitch map straight onto them, and palm down is the level hand. To mount
 it at the angle the code expects:
 
-1. Start the IK terminal (**Exo: Launch (JLink)**, `DEMO=ik`, F5 twice) and type
-   `117 0 43`: the arm goes home with the hand level and servo 2 at 0, its
-   palm-down position (`ARM_HAND_FORWARD_ROLL_DEG`).
-2. Attach the hand palm down, fingers pointing out along the arm.
-3. Type `2 390` (about 90°): the hand turns onto its side. `2 0` turns it back.
+1. Start the IK terminal (**Exo: Launch (JLink)**, `DEMO=ik`, F5 twice). Type
+   `2 0` and `2 200` and watch which way the hand turns as the value rises.
+2. Type `2 0` and attach the hand with its palm facing sideways: turned 90° from
+   palm down the way servo 2 turns as its value falls (counterclockwise as you see
+   it when calibrating), fingers pointing out along the arm.
+3. Type `117 0 43`: the arm goes home with the hand level and servo 2 at about
+   371 (85°), its palm-down position (`ARM_HAND_FORWARD_ROLL_DEG`). The palm
+   should face straight down. At 90° (about 392) it sat about 5° clockwise
+   (servo 2 up), so on December 9 it moved to 85°.
 
-Servo 2 turns only one way from palm down, up to about 236°, which suits a
-forearm: from palm down it mostly turns one way, toward thumb up and palm up.
-If you mirror the arm, match the arm's turn the mirror way; calibration learns
-which. If palm down ends up at another servo 2 position, set
-`ARM_HAND_FORWARD_ROLL_DEG` in `modules/arm_config.h` to that angle (and
-`ARM_HAND_BACKWARD_ROLL_DEG` to 180° more).
+From palm down the hand then turns 85° counterclockwise (to servo 2 = 0) and
+about 151° clockwise (to 1000). Pose 4 turns 80° counterclockwise, so keep
+`ARM_HAND_FORWARD_ROLL_DEG` at 80° or more. If you mirror the arm, match the arm's turn the mirror way;
+calibration learns which. If the palm is not flat at home, find the servo 2
+value where it is (`2 <value>`) and set `ARM_HAND_FORWARD_ROLL_DEG` in
+`modules/arm_config.h` to its angle (`modules/arm_calibration.c` converts:
+371 is 85°, 392 is 90°, about 4 units per degree). A lower angle turns the palm
+counterclockwise, the way pose 2 turns. The backward hand orientation would need palm down 180° further,
+beyond servo 2's travel, so the arm no longer uses it: a target only it reaches
+(above and behind the base) fails with "hand roll servo (2) out of range". Until
+December 8 palm down was at servo 2 = 0, which allowed the backward orientation
+but let the hand turn only one way.
 
 `ARM_HAND_PALM_DOWN_PITCH_DEG` (root `Makefile`) is servo 3's tilt from level for
 palm down: 0 for this mount. The first mount had the palm facing along servo 2's
@@ -333,6 +411,20 @@ a camera probably sees something else or has moved. During a fast move it can
 spike briefly, because one camera sees the new place first. `TRACK_DIST_A_MM` and
 `TRACK_DIST_B_MM` still set how big the band looks in each image. Set them to
 about each camera's distance to the hand area.
+
+**One camera for a moment** (December 9, 2026). When one camera loses the band,
+the arm goes on with the other for up to 300 ms after both last saw it
+(`TRACK_ONE_CAM_MS` in `camera/Makefile`, 0 = off). One camera gives a line of
+sight, not a place, so the arm goes to the point on that line nearest to the last
+position both cameras gave. That camera then sees moves across its view but not
+toward or away from it, and roll and pitch hold. The status line shows
+`band at arm 128 -8 59 mm from camera A alone (B lost it 150 ms ago)`. After that
+time the arm holds: `-> arm holds, camera B has not seen a listed color for over
+300 ms`. When both see the band again it follows as usual. Following on one camera
+starts only after both cameras have seen the band since **Enter**, and only when
+calibrated: not calibrated, the arm holds whenever either camera loses the band.
+In the calibration test, a 43 mm move made on camera A alone was followed to
+within 15 mm (the part of the move along A's line of sight is the part missed).
 
 **Band center.** The cameras do not need to see the same colors; each needs at
 least one. In each camera:
@@ -402,7 +494,9 @@ Two settings matter more:
 signatures, such as `s4`, `s1 s4` or `s1,s4`. The build stops on anything other
 than `s1` to `s7`. Each number must be the same color on both cameras. **List only
 colors on the band**; for a single ball, list only its color. Readings show which
-colors each camera is using, such as `A S1 S3 (160,104)`.
+colors each camera is using, such as `A S1 S3 (160,104)`. If you change the
+colors, also change `TRACK_BAND_ORDER`, their order around the band, or leave it
+empty ([order around the band](hand-tracking-markers.md)).
 
 **If a camera only detects balls up close,** the band alone may not fix it. Use
 `PIXY_TEST=1` at the working distance. If the ball is listed but smaller than
@@ -589,8 +683,9 @@ starts, so **turn servo power on before resetting it**:
 
 The origin is lost whenever the camera board restarts, including every launch.
 Until it is set, the arm receives packets but holds. A calibration is lost too,
-unless it was saved in `camera/include/track_calibration.h`. To calibrate with
-servo power on, follow steps 1–3, then press **c** instead of Enter. The arm
+except the one built in from `calibration/arm/`. **With one, the arm follows the
+band as soon as the camera board starts**, without Enter, so clear the area
+before a reset or launch. To calibrate with servo power on, follow steps 1–3, then press **c** instead of Enter. The arm
 moves slowly to the first point, then follows the steps above.
 
 ### Sweep test: is the vibration from the steps?

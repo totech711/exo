@@ -26,14 +26,33 @@ with tempfile.TemporaryDirectory(prefix="exo-servo-test-") as directory:
     ], check=True)
     subprocess.run([str(executable)], check=True)
 
-    executable = Path(directory) / "test_kinematics"
+    executable = Path(directory) / "test_imu"
     subprocess.run(compiler + [
         "-std=c99", "-Wall", "-Wextra", "-Werror", "-I", str(root),
-        str(root / "modules/kinematics.c"), str(root / "tests/test_kinematics.c"),
-        str(root / "modules/arm_calibration.c"),
-        "-o", str(executable), "-lm",
+        str(root / "library/lsm303.c"), str(root / "library/hand_tilt.c"),
+        str(root / "tests/test_imu.c"), "-o", str(executable), "-lm",
     ], check=True)
     subprocess.run([str(executable)], check=True)
+
+    executable = Path(directory) / "test_i2c_master"
+    subprocess.run(compiler + [
+        "-std=c99", "-Wall", "-Wextra", "-Werror", "-DI2C_MASTER_TEST", "-I", str(root),
+        str(root / "library/i2c_master.c"), str(root / "library/lsm303.c"),
+        str(root / "tests/test_i2c_master.c"), "-o", str(executable),
+    ], check=True)
+    subprocess.run([str(executable)], check=True)
+
+    executable = Path(directory) / "test_kinematics"
+    # The hand as mounted now (palm down at servo 2 = 85 degrees), at 90 (the
+    # exact servo units), and as it was (at 0, with the backward hand orientation).
+    for settings in [[], ["-DARM_HAND_FORWARD_ROLL_DEG=90.0f"], ["-DARM_HAND_FORWARD_ROLL_DEG=0.0f"]]:
+        subprocess.run(compiler + [
+            "-std=c99", "-Wall", "-Wextra", "-Werror", "-I", str(root), *settings,
+            str(root / "modules/kinematics.c"), str(root / "tests/test_kinematics.c"),
+            str(root / "modules/arm_calibration.c"),
+            "-o", str(executable), "-lm",
+        ], check=True)
+        subprocess.run([str(executable)], check=True)
 
     executable = Path(directory) / "test_ik"
     for polar, speed in [(0, 30), (1, 30), (0, 10), (1, 37), (0, 60)]:
@@ -42,6 +61,9 @@ with tempfile.TemporaryDirectory(prefix="exo-servo-test-") as directory:
             "-I", str(root / "tests/stubs"), "-I", str(root),
             "-DAPP_IK_TEST", f"-DARM_IK_INPUT_POLAR={polar}",
             f"-DARM_SPEED_DEG_S={speed}",
+            # Its scripted moves include reaches only the backward hand makes,
+            # which needs palm down at servo 2 = 0 (test_kinematics covers 90).
+            "-DARM_HAND_FORWARD_ROLL_DEG=0.0f",
             str(root / "modules/ik.c"), str(root / "modules/kinematics.c"),
             str(root / "modules/arm_calibration.c"),
             str(root / "tests/test_ik.c"), "-o", str(executable), "-lm",
@@ -110,8 +132,51 @@ with tempfile.TemporaryDirectory(prefix="exo-servo-test-") as directory:
         ], check=True)
         subprocess.run([str(executable)], check=True)
 
+    # Roll with the band order, built like camera/Makefile builds our band; then
+    # with a calibration saved before the order was set built in.
+    executable = Path(directory) / "test_band_order"
+    saved_0328 = ("{ 1.15958011, -128.786148, 27.0539322, 1000, 104.236618, -5.7797761, 1000, 1000, "
+                  "0.604937196, 37.1936111, -34.4553452, 14.1452761, 29.6166954, 51.9114494 }")
+    for settings in [[], [f"-DTRACK_ORIENT_CALIBRATION={saved_0328}"]]:
+        subprocess.run(compiler + [
+            "-std=c99", "-Wall", "-Wextra", "-Werror",
+            "-I", str(root / "tests/stubs"), "-I", str(root / "camera/include"),
+            "-I", str(root / "library"), "-I", str(root),
+            "-DTRACK_S1=1", "-DTRACK_S2=1", "-DTRACK_S4=1", "-DTRACK_S5=1", "-DTRACK_S6=1",
+            "-DTRACK_KNUCKLE_TOP=7", "-DTRACK_KNUCKLE_BOTTOM=3", "-DTRACK_BAND_ORDER=25164", *settings,
+            str(root / "camera/source/hand_track.c"), str(root / "camera/source/hand_orient.c"),
+            str(root / "camera/source/track_calibrate.c"), str(root / "library/track_packet.c"),
+            str(root / "tests/test_band_order.c"), "-o", str(executable), "-lm",
+        ], check=True)
+        subprocess.run([str(executable)], check=True)
+
+    def camera_calibration(cameras, home=(117, 0, 43), scale=1.6):
+        """TRACK_CALIBRATION for test_camera_loop.c's cameras (look(), without lens
+        distortion): each camera's matrix, scaled so its last row gives the
+        distance in front of it in arm mm."""
+        import math
+        models = []
+        for c, target, roll in cameras:
+            f = [t - p for t, p in zip(target, c)]
+            f = [v / math.sqrt(sum(v * v for v in f)) for v in f]
+            r = [f[1], -f[0], 0.0]
+            r = [v / math.hypot(r[0], r[1]) for v in r]
+            d = [f[1] * r[2] - f[2] * r[1], f[2] * r[0] - f[0] * r[2], f[0] * r[1] - f[1] * r[0]]
+            a = math.radians(roll)
+            right = [math.cos(a) * ri + math.sin(a) * di for ri, di in zip(r, d)]
+            down = [-math.sin(a) * ri + math.cos(a) * di for ri, di in zip(r, d)]
+            # The camera, in arm mm: hand = scale * (arm - home), seen from c.
+            at = [scale * h + ci for h, ci in zip(home, c)]
+            rows = [[273.7 * x + 157.5 * z for x, z in zip(right, f)],
+                    [285.7 * y + 103.5 * z for y, z in zip(down, f)], f]
+            models.append(", ".join(f"{v:.9g}" for row in rows
+                                    for v in row + [-sum(x * y for x, y in zip(row, at)) / scale]))
+        return "{ " + ", ".join("{ " + m + " }" for m in models) + " }"
+
+    startup = camera_calibration([((650, 60, 160), (0, 0, 0), 90), ((120, -570, -90), (20, 0, 30), -35)])
     executable = Path(directory) / "test_camera_loop"
-    for knuckles in [[], ["-DTRACK_KNUCKLE_TOP=5", "-DTRACK_KNUCKLE_BOTTOM=7"]]:
+    for knuckles in [[], ["-DTRACK_KNUCKLE_TOP=5", "-DTRACK_KNUCKLE_BOTTOM=7"],
+                     [f"-DTRACK_CALIBRATION={startup}", '-DTRACK_CALIBRATION_FILE="arm/test.h"']]:
         subprocess.run(compiler + [
             "-std=gnu99", "-Wall", "-Wextra", "-Werror", "-DPIXY_TEST=0", "-DTRACK_S1=1", "-DTRACK_S2=1", *knuckles,
             "-I", str(root / "tests/stubs"), "-I", str(root / "camera/include"),
@@ -164,5 +229,19 @@ with tempfile.TemporaryDirectory(prefix="exo-servo-test-") as directory:
             "-o", str(executable),
         ], check=True)
         subprocess.run([str(executable)], check=True)
+
+    executable = Path(directory) / "test_fsr"
+    # The FSR stand-ins (LEDs, ADC group 0) come before the shared stubs.
+    fsr_build = compiler + [
+        "-std=c99", "-Wall", "-Wextra", "-Werror",
+        "-I", str(root / "tests/stubs/fsr"), "-I", str(root / "modules"),
+        str(root / "modules/fsr.c"), str(root / "tests/test_fsr.c"), "-o", str(executable),
+    ]
+    for settings in [[], ["-DFSR_RELEASE_COUNTS=350"]]:
+        subprocess.run(fsr_build + settings, check=True)
+        subprocess.run([str(executable)], check=True)
+    # A release threshold at or above the contact boundary (400) must not build.
+    refused = subprocess.run(fsr_build + ["-DFSR_RELEASE_COUNTS=400"], capture_output=True, text=True)
+    assert refused.returncode != 0 and "FSR_RELEASE_COUNTS must be below" in refused.stderr, refused.stderr
 
     subprocess.run(["python3", "-m", "unittest", "-q", str(root / "tests/test_camera_terminal.py")], check=True)

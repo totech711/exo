@@ -99,7 +99,7 @@ INCLUDES=
 # Add additional defines to the build process (without a leading -D).
 DEFINES=
 
-DEMO ?= ik
+DEMO ?= imu
 # IK startup input: cartesian (x y z) or polar (r theta phi); c/p switches at runtime.
 IK_INPUT_MODE ?= cartesian
 # IK and direct-servo speed limit in whole degrees/second (10..240).
@@ -124,6 +124,26 @@ TRACK_STEP_MS ?= 50
 TRACK_STEP_OVERLAP_MS ?= 40
 # DEMO=track holds after this long (ms) without a valid packet.
 TRACK_LINK_HOLD_MS ?= 250
+# The glove's IMU (LSM303 accelerometer on SDA P0.5 / SCL P0.11, software I2C)
+# gives the hand's roll and pitch, read on this board for
+# now (context/imu.md). DEMO=imu tests it with the arm at home, no cameras or
+# XBee. IMU=1 with DEMO=track takes roll and pitch from it instead of the camera
+# board; 0 = from the camera board.
+IMU ?= 0
+# Fingertip force sensors (P14.0-P14.2) light the user LEDs on contact, alongside
+# the demo: 1 = on, 0 = off. Off for DEMO=rob, which uses LED1 itself.
+ifeq ($(DEMO),rob)
+FSR ?= 0
+endif
+FSR ?= 1
+# A finger counts as released at or below this ADC reading (of 4095); contact is
+# above the boundary in design.modus (400). The gap keeps the LEDs from flickering.
+FSR_RELEASE_COUNTS ?= 300
+ifeq ($(FSR),1)
+DEFINES+=APP_FSR FSR_RELEASE_COUNTS=$(FSR_RELEASE_COUNTS)
+else ifneq ($(FSR),0)
+$(error FSR must be 0 or 1)
+endif
 
 ifeq ($(DEMO),arm)
 DEFINES+=APP_ARM_TEST ARM_UART_HW=$(ARM_UART) ARM_SERVO_ID=$(ARM_SERVO_ID) ARM_DURATION_MS=$(ARM_DURATION_MS)
@@ -146,6 +166,16 @@ else ifeq ($(DEMO),track)
 DEFINES+=APP_TRACK ARM_UART_HW=$(ARM_UART) ARM_SPEED_DEG_S=$(ARM_SPEED_DEG_S) TRACK_DEADBAND_MM=$(TRACK_DEADBAND_MM)
 DEFINES+=TRACK_STEP_MS=$(TRACK_STEP_MS) TRACK_STEP_OVERLAP_MS=$(TRACK_STEP_OVERLAP_MS) TRACK_LINK_HOLD_MS=$(TRACK_LINK_HOLD_MS)
 DEFINES+=ARM_HAND_PALM_DOWN_PITCH_DEG=$(ARM_HAND_PALM_DOWN_PITCH_DEG)
+ifeq ($(IMU),1)
+DEFINES+=APP_IMU
+else ifneq ($(IMU),0)
+$(error IMU must be 0 or 1)
+endif
+else ifeq ($(DEMO),imu)
+# The arm at home turns and tilts its hand with the glove IMU; no cameras or XBee
+DEFINES+=APP_TRACK APP_IMU APP_IMU_TEST ARM_UART_HW=$(ARM_UART) ARM_SPEED_DEG_S=$(ARM_SPEED_DEG_S)
+DEFINES+=TRACK_STEP_MS=$(TRACK_STEP_MS) TRACK_STEP_OVERLAP_MS=$(TRACK_STEP_OVERLAP_MS)
+DEFINES+=ARM_HAND_PALM_DOWN_PITCH_DEG=$(ARM_HAND_PALM_DOWN_PITCH_DEG)
 else ifeq ($(DEMO),ik)
 DEFINES+=APP_IK_TEST ARM_UART_HW=$(ARM_UART) ARM_SPEED_DEG_S=$(ARM_SPEED_DEG_S)
 ifeq ($(IK_INPUT_MODE),polar)
@@ -156,7 +186,7 @@ else
 $(error IK_INPUT_MODE must be cartesian or polar)
 endif
 else
-$(error DEMO must be hand, arm, rob, ik, track, or sweep)
+$(error DEMO must be hand, arm, rob, ik, track, sweep, or imu)
 endif
 
 # Select softfp or hardfp floating point. Default is softfp.

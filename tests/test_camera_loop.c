@@ -42,8 +42,9 @@ static track_parser_t parser;
 
 /* What happens, chosen by each test. */
 static const char *keys;                /* pressed one at a time... */
-static uint32_t key_ms[40];             /* ...at these times */
+static uint32_t key_ms[2048];           /* ...at these times */
 static unsigned keys_used;
+static bool terminal_irq_enabled;
 static int8_t (*read_result)(uint8_t cam, uint32_t ms, unsigned read);   /* 0 = normal */
 static bool (*band_visible)(uint8_t cam, uint32_t ms);
 static void (*band_pixel)(uint8_t cam, uint32_t ms, uint16_t *x, uint16_t *y);   /* NULL = image center */
@@ -77,7 +78,19 @@ static int test_printf(const char *format, ...)
 }
 
 bool cam_clock_init(void) { return true; }
-uint32_t cam_clock_ms(void) { return ms_now() + 0xFFFFFF00U; }     /* wraps during every test */
+/* A key is received once its time comes. */
+static bool key_due(void) { return keys != NULL && keys[keys_used] != '\0' && ms_now() >= key_ms[keys_used]; }
+
+uint32_t cam_clock_ms(void)
+{
+    if (terminal_irq_enabled && key_due()) {
+        /* The terminal UART holds a byte: its receive interrupt runs. */
+        test_terminal_uart.RBUFSR = USIC_CH_RBUFSR_RDV0_Msk;
+        test_terminal_receive_handler();
+        assert(test_terminal_uart.RBUFSR == 0U);
+    }
+    return ms_now() + 0xFFFFFF00U;      /* wraps during every test */
+}
 void XMC_Delay(uint32_t milliseconds) { spend((uint64_t)milliseconds * 1000U); }
 void xbee_tx_init(void) {}
 size_t pixy_packet_pack(uint8_t seq, const pixy_cam_frame_t cams[PIXY_NUM_CAMS], uint8_t *out, size_t cap)
@@ -138,14 +151,21 @@ void pixy_frame_update(uint8_t cam, uint8_t sigmap, pixy_cam_frame_t *frame)
     }
 }
 
-uint32_t XMC_UART_CH_GetStatusFlag(XMC_USIC_CH_t *uart)
-{
-    assert(uart == &test_terminal_uart);
-    return keys != NULL && keys[keys_used] != '\0' && ms_now() >= key_ms[keys_used] ?
-           XMC_UART_CH_STATUS_FLAG_RECEIVE_INDICATION : 0U;
-}
 void XMC_UART_CH_ClearStatusFlag(XMC_USIC_CH_t *uart, uint32_t flags) { (void)uart; (void)flags; }
-uint16_t XMC_UART_CH_GetReceivedData(XMC_USIC_CH_t *uart) { (void)uart; return (uint16_t)keys[keys_used++]; }
+uint16_t XMC_UART_CH_GetReceivedData(XMC_USIC_CH_t *uart)
+{
+    assert(uart == &test_terminal_uart && key_due());
+    const char key = keys[keys_used++];
+    test_terminal_uart.RBUFSR = key_due() ? USIC_CH_RBUFSR_RDV0_Msk : 0U;    /* every due key at once */
+    return (uint16_t)key;
+}
+void NVIC_SetPriority(int irq, unsigned priority) { (void)irq; (void)priority; }
+void NVIC_EnableIRQ(int irq)
+{
+    assert(irq == CYBSP_DEBUG_UART_RECEIVE_EVENT_IRQN);
+    terminal_irq_enabled = true;
+}
+void NVIC_DisableIRQ(int irq) { (void)irq; assert(0); }
 void XMC_UART_CH_Transmit(XMC_USIC_CH_t *uart, uint16_t data) { (void)uart; (void)data; assert(0); }
 
 static void run(uint32_t until_ms)
@@ -157,6 +177,8 @@ static void run(uint32_t until_ms)
     memset(images_taken, 0, sizeof(images_taken));
     memset(images_read, 0, sizeof(images_read));
     packet_count = keys_used = reads = 0;
+    terminal_irq_enabled = false;
+    rx_head = rx_tail = 0;
     output_length = 0;
     output[0] = '\0';
     track_parser_reset(&parser);
@@ -204,6 +226,46 @@ static void press(const char *list, uint32_t first, uint32_t second)
     key_ms[0] = first;
     key_ms[1] = second;
 }
+
+/* Typed text, such as a saved line sent by scripts/camera-terminal.py: all of it
+   received at ms. */
+static char typed[2048];
+static unsigned typed_count;
+static void type_reset(void)
+{
+    typed_count = 0;
+    typed[0] = '\0';
+    keys = typed;
+}
+static void type_at(const char *text, uint32_t ms)
+{
+    for (const char *c = text; *c != '\0'; c++) {
+        assert(typed_count + 1U < sizeof(typed));
+        key_ms[typed_count] = ms;
+        typed[typed_count++] = *c;
+    }
+    typed[typed_count] = '\0';
+}
+
+static unsigned occurrences(const char *text)
+{
+    unsigned n = 0;
+    for (const char *at = strstr(output, text); at != NULL; at = strstr(at + 1, text)) { n++; }
+    return n;
+}
+
+/* The line starting with prefix in the output, without its newline. */
+static void copy_line(const char *prefix, char *line, size_t size)
+{
+    const char *at = strstr(output, prefix);
+    assert(at != NULL);
+    size_t n = strcspn(at, "\r\n");
+    assert(n < size);
+    memcpy(line, at, n);
+    line[n] = '\0';
+}
+
+static char saved_line[400];            /* the calibration line test_calibration printed */
 
 /* Calibration: cameras turned (A by 90 degrees), tilted, not at 90 degrees to
    each other, with lens distortion. The user's hand area is 1.6 times the arm's. */
@@ -315,7 +377,16 @@ static void test_calibration(void)
     assert(strstr(output, "Point 1 of 18: arm home (middle) (117, 0, 43). When it stops"));
     assert(strstr(output, "Point 18 of 18: arm forward, left, down (137, 70, 10)."));
     assert(strstr(output, "Saved. The readings varied by 0 px.") && strstr(output, "Calibrated. The points are"));
-    assert(strstr(output, "B S1 (") && strstr(output, "30/30  -> calibrating, arm at point 2 of 18 (137, 70, 76)"));
+    /* A status line while calibrating: every image since the last line showed the
+       band (how many depends on timing, which printing shifts). */
+    const char *status = strstr(output, "  -> calibrating, arm at point 2 of 18 (137, 70, 76)");
+    assert(status != NULL);
+    const char *status_line = status;
+    while (status_line > output && status_line[-1] != '\n') { status_line--; }
+    const char *cam_b = strstr(status_line, "B S1 (");
+    unsigned shown, of;
+    assert(cam_b != NULL && cam_b < status && sscanf(strchr(cam_b, ')') + 1, " %u/%u", &shown, &of) == 2);
+    assert(shown == of && of >= 28U && of <= 34U);
     assert(strstr(output, "press Enter to follow") && strstr(output, "Following: the arm goes"));
     assert(!strstr(output, "Redo it") && !strstr(output, "failed") && !strstr(output, "CHECK"));
 
@@ -325,9 +396,17 @@ static void test_calibration(void)
     assert(strstr(output, "band at arm 130 -40 60 mm") || strstr(output, "band at arm 130 -40 59 mm") ||
            strstr(output, "band at arm 130 -39 60 mm") || strstr(output, "band at arm 129 -40 60 mm"));
 
-    /* The printed line gives the same calibration. */
+    /* The printed line gives the same calibration. It is printed for
+       scripts/camera-terminal.py to save, with the end line (no orientation
+       line: this build has no orientation). */
     const char *line = strstr(output, "#define TRACK_CALIBRATION {");
     assert(line != NULL);
+    copy_line("#define TRACK_CALIBRATION {", saved_line, sizeof(saved_line));
+    assert(strstr(output, "scripts/camera-terminal.py saves this calibration as a new file in calibration/arm/ "
+                          "(with screen, save the #define lines there yourself):\n#define TRACK_CALIBRATION {"));
+    assert(strstr(line, "}\n#define TRACK_CALIBRATION_END\nEnter = follow (the arm goes to the position matching "
+                        "the band), c = calibrate again (position and orientation), p = position only.\n"));
+    assert(occurrences("#define TRACK_CALIBRATION_END") == 1U);
     track_calibration_t cal = { .valid = true };
     const char *at = line + strlen("#define TRACK_CALIBRATION");
     for (unsigned i = 0; i < 24U; i++) {
@@ -354,6 +433,63 @@ static void test_calibration(void)
 }
 
 #if TRACK_ORIENT
+/* The result of an orientation run: what fitted, and for a part that did not,
+   why and what stays in use. */
+static void test_orient_messages(void)
+{
+    static track_state_t s;
+    memset(&s, 0, sizeof(s));
+    for (unsigned k = 0; k < TRACK_ORIENT_SIGS; k++) { s.orient.ball_deg[k] = TRACK_ORIENT_UNKNOWN; }
+
+    /* Roll does not line up, with an earlier roll in use; pitch fits. */
+    s.orient.roll_gain = 0.97f;
+    s.orient.ball_deg[0] = -109.0f;
+    s.orient.ball_deg[1] = 35.0f;
+    s.orient.pitch_gain = 1.1f;
+    s.orient.top_deg = 18.0f;
+    s.orient.bottom_deg = TRACK_ORIENT_UNKNOWN;
+    s.orient_fit.roll = (track_orient_part_t){ TRACK_ORIENT_FIT_SCATTER, 0.6f, 25.4f };
+    s.orient_fit.pitch = (track_orient_part_t){ TRACK_ORIENT_FIT_OK, 1.1f, 4.2f };
+    output_length = 0;
+    output[0] = '\0';
+    print_orient_done(&s);
+    assert(strstr(output, "Orientation calibrated (pitch only).\n"
+                          "  Roll (servo 2): did not fit: the poses do not line up: typical error 25 degrees, "
+                          "and at most 20 fits. Turn your hand the arm's way at every pose (or the mirror way at "
+                          "every pose), as far as the arm's, and check the ball colors. The previous roll "
+                          "calibration is still in use, so the arm turns as before this run. Press o to try "
+                          "again.\n"
+                          "  Pitch (servo 3): typical error 4 degrees, from the top knuckle ball\n"));
+
+    /* The hand hardly turned, no roll before; the knuckle balls never seen
+       twice, no pitch before. */
+    s.orient.roll_gain = s.orient.pitch_gain = 0.0f;
+    s.orient_fit.roll = (track_orient_part_t){ TRACK_ORIENT_FIT_GAIN, -0.12f, 3.0f };
+    s.orient_fit.pitch = (track_orient_part_t){ TRACK_ORIENT_FIT_UNSEEN, 0.0f, 0.0f };
+    output_length = 0;
+    output[0] = '\0';
+    print_orient_part(&s, true);
+    print_orient_part(&s, false);
+    assert(strcmp(output, "  Roll (servo 2): did not fit: your hand turned about 0.1 times as far as the arm's "
+                          "(0.3 to 3 times fits). Turn it about as far as the arm's. Roll stays not calibrated.\n"
+                          "  Pitch (servo 3): did not fit: no knuckle ball was located at two of the poses that "
+                          "tilt the hand, so nothing links them. Keep more of the knuckle balls in both cameras' "
+                          "view. Pitch stays not calibrated.\n") == 0);
+
+    /* Both fit. */
+    s.orient.roll_gain = 1.02f;
+    s.orient.pitch_gain = 0.95f;
+    s.orient.bottom_deg = -20.0f;
+    s.orient_fit.roll = (track_orient_part_t){ TRACK_ORIENT_FIT_OK, 1.02f, 3.0f };
+    s.orient_fit.pitch = (track_orient_part_t){ TRACK_ORIENT_FIT_OK, 0.95f, 2.0f };
+    output_length = 0;
+    output[0] = '\0';
+    print_orient_done(&s);
+    assert(strstr(output, "Orientation calibrated.\n  Roll (servo 2): typical error 3 degrees, from wrist balls S1 S2"));
+    assert(strstr(output, "  Pitch (servo 3): typical error 2 degrees, from the top bottom knuckle balls\n"));
+    assert(!strstr(output, "did not fit"));
+}
+
 /* With knuckle balls: o before calibrating, c going on to the orientation poses,
    s during them, then following. */
 static void test_orientation_keys(void)
@@ -384,11 +520,11 @@ static void test_orientation_keys(void)
     assert(strstr(output, "Hand orientation: wrist balls (the band) for roll, servo 2; knuckle balls S5 (top) "
                           "S7 (bottom) for pitch, servo 3. Orientation not calibrated (o)."));
     assert(strstr(output, "Calibrate the cameras first (press c): the orientation needs them."));
-    assert(strstr(output, "Then the arm shows 8 hand poses for the hand's orientation (o runs only those)."));
+    assert(strstr(output, "Then the arm shows 9 hand poses for the hand's orientation (o runs only those)."));
     assert(strstr(output, "#define TRACK_CALIBRATION {"));
     assert(strstr(output, "The camera calibration is in use now. Next, the hand's orientation (s skips it)."));
-    assert(strstr(output, "Pose 1 of 8: the arm's hand palm down, level. When it stops"));
-    assert(strstr(output, "-> orientation pose 1 of 8 (palm down, level), located:"));
+    assert(strstr(output, "Pose 1 of 9: the arm's hand palm down, level. When it stops"));
+    assert(strstr(output, "-> orientation pose 1 of 9 (palm down, level), located:"));
     assert(strstr(output, " top 30/30"));
     assert(strstr(output, "Orientation calibration stopped. The camera calibration and the previous orientation "
                           "calibration (if any) are in use."));
@@ -417,9 +553,242 @@ static void test_orientation_keys(void)
 }
 #endif
 
+/* c, or p for the position only, then Enter for each point every 1.5 s from 1 s;
+   returns when the last point was saved. */
+static uint32_t calibration_keys(char key)
+{
+    static char list[TRACK_CAL_POINTS + 2U];
+    list[0] = key;
+    memset(&list[1], '\r', TRACK_CAL_POINTS);
+    list[TRACK_CAL_POINTS + 1U] = '\0';
+    keys = list;
+    for (unsigned i = 0; i <= TRACK_CAL_POINTS; i++) { key_ms[i] = 1000U + 1500U * i; }
+    return key_ms[TRACK_CAL_POINTS];
+}
+
+static void user_holds(const float spot1[3], const float spot2[3], uint32_t from_ms)
+{
+    user_moves_ms = from_ms;
+    memcpy(user_spot[0], spot1, 3U * sizeof(float));
+    memcpy(user_spot[1], spot2, 3U * sizeof(float));
+    band_pixel = user_band;
+    b_wrong_from_ms = UINT32_MAX;
+}
+
+#if !TRACK_ORIENT
+static bool b_loses_band(uint8_t cam, uint32_t ms) { return cam != 1U || ms < 4400U || ms >= 6000U; }
+
+/* Loading a saved calibration line (l in scripts/camera-terminal.py) and p. */
+static void test_loading(void)
+{
+    const float spot1[3] = { 130.0f, -40.0f, 60.0f }, spot2[3] = { 100.0f, 60.0f, 15.0f };
+    unsigned good, bad;
+    cams[0] = look(650, 60, 160, 0, 0, 0, 90, -0.1);
+    cams[1] = look(120, -570, -90, 20, 0, 30, -35, -0.1);
+
+    /* The line test_calibration printed: the arm follows without Enter, and
+       there is nothing new to save. */
+    type_reset();
+    type_at(saved_line, 1000);
+    type_at("\r", 1000);
+    user_holds(spot1, spot2, 0);
+    run(6000);
+    assert(strstr(output, "Not calibrated: calibration/arm/ had no calibration when this was built."));
+    count(0, 1000, &good, &bad);
+    assert(good == 0U && bad >= 15U);
+    assert(strstr(output, "Camera calibration loaded. Following: the arm goes to the position matching the band. "
+                          "s = stop, c = calibrate again (position and orientation), p = position only.\n"));
+    assert(all_near(1600, 3000, spot1, 4.0f));
+    assert(all_near(3600, 6000, spot2, 4.0f));
+    assert(!strstr(output, "TRACK_CALIBRATION_END") && !strstr(output, "Not loaded"));
+
+    /* Camera B sees no color for 1.6 s: the arm goes on with camera A alone for
+       TRACK_ONE_CAM_MS, then holds, and follows again once B sees the band. */
+    type_reset();
+    type_at(saved_line, 1000);
+    type_at("\r", 1000);
+    user_holds(spot1, spot2, 0);
+    band_visible = b_loses_band;
+    run(8000);
+    assert(all_near(4400U + 60U, 4400U + TRACK_ONE_CAM_MS - 60U, spot2, 4.0f));
+    count(4400U + TRACK_ONE_CAM_MS + 60U, 6000, &good, &bad);
+    assert(good == 0U && bad >= 25U);
+    assert(all_near(6100, 8000, spot2, 4.0f));
+    assert(strstr(output, "mm from camera A alone (B lost it "));
+    assert(strstr(output, "-> arm holds, camera B has not seen a listed color for over 300 ms\n"));
+    assert(strstr(output, "A S1 (") && strstr(output, "B no color 0/30"));
+
+    /* Lines that are not a calibration change nothing, and the letters in them
+       are not keys: cut off, too long, or something else. */
+    char cut[200];
+    memcpy(cut, saved_line, 150U);
+    strcpy(&cut[150], "\r");
+    static char too_long[800];
+    memset(too_long, '1', sizeof(too_long) - 2U);
+    memcpy(too_long, saved_line, strlen(saved_line));
+    strcpy(&too_long[sizeof(too_long) - 2U], "\r");
+    type_reset();
+    type_at("#junk c p\r", 1000);
+    type_at(cut, 1500);
+    type_at(too_long, 2000);
+    type_at("#define TRACK_CALIBRATION_END\r", 2500);
+    user_holds(spot1, spot2, 0);
+    run(4000);
+    assert(occurrences("Not loaded: that is not a complete calibration line. The calibration in use stays.") == 4U);
+    assert(!strstr(output, "Calibration: the arm visits") && !strstr(output, "loaded."));
+    count(0, 4000, &good, &bad);
+    assert(good == 0U);
+
+    /* Loading during a calibration (after 2 points) stops it, and the loaded
+       one is followed. */
+    type_reset();
+    type_at("c", 1000);
+    type_at("\r", 2500);
+    type_at("\r", 4000);
+    type_at(saved_line, 4500);
+    type_at("\r", 4500);
+    user_holds(spot1, spot2, 4500);
+    run(9000);
+    assert(strstr(output, "Saved. ") && strstr(output, "\nCalibration stopped.\nCamera calibration loaded."));
+    assert(all_near(5100, 7500, spot1, 4.0f));
+    assert(!strstr(output, "TRACK_CALIBRATION_END"));
+
+    /* p: the points, then the calibration printed for saving, as after c. */
+    const uint32_t last_ms = calibration_keys('p');
+    user_holds(spot1, spot2, UINT32_MAX);
+    run(last_ms + 2000U);
+    for (unsigned i = 0; i < TRACK_CAL_POINTS; i++) {
+        float xyz[3];
+        track_cal_target(i, xyz);
+        assert(all_near(key_ms[i] + 700U, key_ms[i + 1U], xyz, 0.0f));
+    }
+    count(last_ms + 700U, last_ms + 2000U, &good, &bad);
+    assert(good == 0U && bad >= 10U);       /* holds until Enter */
+    assert(strstr(output, "Calibration: the arm visits 9 positions, 2 times (18 points)."));
+    assert(!strstr(output, "Position only") && !strstr(output, "hand poses"));     /* no orientation here */
+    assert(strstr(output, "Calibrated. The points are"));
+    assert(occurrences("#define TRACK_CALIBRATION {") == 1U && occurrences("#define TRACK_CALIBRATION_END") == 1U);
+}
+#endif
+
+#if TRACK_ORIENT
+/* With knuckle balls: p calibrates the position only; loading a camera line
+   and an orientation line; o after loading. */
+static void test_position_only(void)
+{
+    const float spot[3] = { 130.0f, -40.0f, 60.0f };
+    cams[0] = look(650, 60, 160, 0, 0, 0, 90, -0.1);
+    cams[1] = look(120, -570, -90, 20, 0, 30, -35, -0.1);
+    const uint32_t last_ms = calibration_keys('p');
+    user_holds(spot, spot, UINT32_MAX);
+    run(last_ms + 3000U);
+    assert(strstr(output, "Position only: the orientation calibration in use stays (o calibrates it)."));
+    assert(!strstr(output, "hand poses") && !strstr(output, "Pose 1 of 9"));
+    assert(strstr(output, "Calibrated. The points are"));
+    /* No orientation calibrated yet: the camera line alone, then the end line. */
+    assert(strstr(output, "}\n#define TRACK_CALIBRATION_END\nEnter = follow (the arm goes to the position matching "
+                          "the band), c = calibrate again (position and orientation), p = position only, "
+                          "o = orientation only.\n"));
+    assert(!strstr(output, "TRACK_ORIENT_CALIBRATION {"));
+    unsigned good, bad;
+    count(last_ms + 700U, last_ms + 3000U, &good, &bad);
+    assert(good == 0U && bad >= 30U);       /* holds until Enter, no poses */
+    char camera_line[400];
+    copy_line("#define TRACK_CALIBRATION {", camera_line, sizeof(camera_line));
+
+    /* The orientation alone needs the cameras; after the camera line it loads.
+       Then o runs the poses, and s stops them with nothing new to save. */
+    static const char orient_line[] =
+        "#define TRACK_ORIENT_CALIBRATION { 1.05, 12, 80.5, 150, 214, 1000, 290, 1000, 1.1, 9.5, -9.25, 20.5, "
+        "52.25, 51 }\r";
+    type_reset();
+    type_at(orient_line, 500);
+    type_at(camera_line, 1000);
+    type_at("\r", 1000);
+    type_at(orient_line, 1000);
+    type_at("o", 3000);
+    type_at("s", 4500);
+    user_holds(spot, spot, 0);
+    run(6000);
+    assert(strstr(output, "Not loaded: the orientation needs a camera calibration first."));
+    assert(strstr(output, "Camera calibration loaded. Following: the arm goes to the position matching the band. "
+                          "s = stop, c = calibrate again (position and orientation), p = position only, "
+                          "o = orientation only.\n\nOrientation loaded: roll (servo 2) calibrated, pitch (servo 3) "
+                          "calibrated.\n"));
+    assert(all_near(1600, 3000, spot, 4.0f));
+    assert(strstr(output, "Orientation calibration: the camera calibration stays as it is."));
+    assert(strstr(output, "Pose 1 of 9: the arm's hand palm down, level."));
+    assert(strstr(output, "Orientation calibration stopped."));
+    assert(!strstr(output, "TRACK_CALIBRATION_END"));
+}
+#endif
+
+#ifdef TRACK_CALIBRATION
+/* Built with a saved calibration (calibration/arm/test.h, as camera/Makefile
+   would): the arm follows from the start, without Enter. TRACK_CALIBRATION is
+   these cameras without lens distortion (tests/run_tests.py). */
+static void test_startup(void)
+{
+    const float spot1[3] = { 130.0f, -40.0f, 60.0f }, spot2[3] = { 100.0f, 60.0f, 15.0f };
+    cams[0] = look(650, 60, 160, 0, 0, 0, 90, 0.0);
+    cams[1] = look(120, -570, -90, 20, 0, 30, -35, 0.0);
+    user_holds(spot1, spot2, 0);
+    run(6000);
+    /* It says which calibration it was built with (scripts/camera-terminal.py
+       reads that line), then follows after a moment, without Enter. */
+    assert(strstr(output, "Built-in calibration: calibration/arm/test.h\n"));
+    assert(strstr(output, "Calibration calibration/arm/test.h: following in 1 s (the arm then goes to the position "
+                          "matching the band), unless the camera terminal sends a newer saved calibration first. "
+                          "s = stop, Enter = follow now, c = calibrate again (position and orientation), "
+                          "p = position only, u = drop the calibration"));
+    unsigned good, bad;
+    count(0, 950, &good, &bad);
+    assert(good == 0U && bad >= 15U);
+    assert(strstr(output, "\nFollowing: the arm goes to the position matching the band.\n"));
+    assert(all_near(1600, 3000, spot1, 2.0f));
+    assert(all_near(3600, 6000, spot2, 2.0f));
+    assert(!strstr(output, "Not calibrated") && !strstr(output, "TRACK_CALIBRATION_END"));
+
+    /* s during the wait stays stopped; Enter follows. */
+    press("s\r", 500, 2000);
+    user_holds(spot1, spot2, 0);
+    run(3000);
+    count(0, 2000, &good, &bad);
+    assert(good == 0U && bad >= 35U);
+    assert(all_near(2600, 3000, spot1, 2.0f));
+
+    /* A saved calibration the terminal sends during the wait is followed at once. */
+    static const float built[2][12] = TRACK_CALIBRATION;
+    char line[600];
+    size_t n = (size_t)snprintf(line, sizeof(line), "#define TRACK_CALIBRATION {");
+    for (unsigned c = 0; c < 2U; c++) {
+        n += (size_t)snprintf(line + n, sizeof(line) - n, "%s {", c ? "," : "");
+        for (unsigned i = 0; i < 12U; i++)
+            n += (size_t)snprintf(line + n, sizeof(line) - n, "%s %.9g", i ? "," : "", (double)built[c][i]);
+        n += (size_t)snprintf(line + n, sizeof(line) - n, " }");
+    }
+    snprintf(line + n, sizeof(line) - n, " }\r");
+    type_reset();
+    type_at(line, 400);
+    user_holds(spot1, spot2, 0);
+    run(3000);
+    assert(strstr(output, "Camera calibration loaded. Following"));
+    assert(!strstr(output, "\nFollowing: the arm goes to the position matching the band.\n"));
+    count(600, 950, &good, &bad);
+    assert(good >= 6U);
+    assert(all_near(1600, 3000, spot1, 2.0f));
+}
+#endif
+
 int main(void)
 {
     unsigned good, bad;
+
+#ifdef TRACK_CALIBRATION
+    test_startup();
+    printf("PASS: camera loop built with a saved calibration says which, follows after a moment, stays stopped after s, and follows a calibration sent meanwhile at once\n");
+    return 0;
+#endif
 
     /* A packet every 50 ms with no drift, and almost every image used. */
     run(20000);
@@ -439,9 +808,11 @@ int main(void)
 #if TRACK_ORIENT
     assert(strstr(output, "A S1 (158,104) top 30/30  B S1 (158,104) top 30/30  band"));
     assert(strstr(output, "press Enter to set the origin") && !strstr(output, "read error"));
+    test_orient_messages();
     test_orientation_keys();
-    printf("PASS: camera loop with knuckle balls: orientation keys and messages, c going on to the poses, "
-           "s during them\n");
+    test_position_only();
+    printf("PASS: camera loop with knuckle balls: orientation keys and messages (why a part did not fit), c "
+           "going on to the poses, s during them, p for the position only, loading the orientation\n");
     return 0;
 #endif
     assert(strstr(output, "A S1 (158,104) 30/30  B S1 (158,104) 30/30  band"));
@@ -514,8 +885,12 @@ int main(void)
     assert(good + bad >= 44U && good + bad <= 47U);
 
     test_calibration();
+#if !TRACK_ORIENT
+    test_loading();
+#endif
 
     fprintf(stdout, "PASS: camera loop sends every %u ms, uses each image, separates read errors, "
-                    "frozen cameras and missing colors, handles keys and pauses, and calibrates\n", TRACK_PERIOD_MS);
+                    "frozen cameras and missing colors, handles keys and pauses, calibrates, prints the "
+                    "calibration for saving, and loads a saved one\n", TRACK_PERIOD_MS);
     return 0;
 }

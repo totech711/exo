@@ -19,8 +19,9 @@ knuckle patches and an optional fifth wrist ball.
 | --- | --- | --- | --- | --- | --- | --- |
 | Red | Orange | Yellow | Green | Cyan | Blue | Violet |
 
-The band now uses S1, S2, S3, S4 and S6 (`TRACK_COLORS` in `camera/Makefile`);
-S5 and S7 are the knuckle balls. Some background is detected as green or blue;
+The band uses S1 red, S2 orange, S4 green, S5 cyan and S6 blue (`TRACK_COLORS`
+in `camera/Makefile`). The knuckle balls are S7 violet (purple) on top and S3
+yellow below (confirmed December 8, 2026). Some background is detected as green or blue;
 see [fixing false colors](dual-board-debug.md#fixing-false-green-or-blue).
 
 ## Markers
@@ -47,17 +48,26 @@ The defaults in `camera/Makefile`:
 
 | Wrist balls (`TRACK_COLORS`) | Knuckle, top (`TRACK_KNUCKLE_TOP`) | Knuckle, bottom (`TRACK_KNUCKLE_BOTTOM`) |
 | --- | --- | --- |
-| S1 red, S2 orange, S3 yellow, S4 green, S6 blue | S5 cyan | S7 violet |
+| S1 red, S2 orange, S4 green, S5 cyan, S6 blue | S7 violet (purple) | S3 yellow |
 
-The order of the wrist balls around the band does not matter: orientation
-calibration learns where each one sits. When placing and choosing colors:
+**Order around the band (`TRACK_BAND_ORDER`).** Ours, going clockwise: orange,
+cyan, red, blue, green (`s2 s5 s1 s6 s4`), with orange and cyan on top when the
+palm is down and blue underneath. The balls are about evenly spaced, so roll
+takes them as 72° apart in that order and learns one angle for the whole band.
+A ball learned a little off is corrected, and blue, which cameras above the hand
+rarely see palm down, still counts. Either direction and any starting ball give
+the same result. The build stops unless the list holds each `TRACK_COLORS`
+color once. Leave it empty for unevenly spaced balls: calibration then learns
+each ball's angle on its own and the order does not matter. When placing and
+choosing colors:
 
 - Going around the wrist, neighbors should differ strongly in hue, so that
-  touching balls are not confused. Red–orange is a poor pair of neighbors; one
-  order that works with these five is red, green, orange, blue, yellow.
+  touching balls are not confused. Red–orange and cyan–blue are poor pairs of
+  neighbors; ours has neither.
 - The two knuckle balls are about 3 cm apart, so their colors must also be easy
-  to tell apart. Test cyan against violet, and both against the bare hand, in
-  PixyMon. Keep skin-like reds and oranges off the knuckle balls.
+  to tell apart. Test violet against yellow, and both against the bare hand, in
+  PixyMon. Yellow has the narrowest range, so check that both cameras keep
+  seeing it. Keep skin-like reds and oranges off the knuckle balls.
 - A knuckle color must not be a band color: the build stops if it is. Otherwise
   the knuckle balls would pull the band center toward the fingers.
 - Prefer saturated felt pom-poms or foam over dyed cotton, which tends to be
@@ -93,9 +103,19 @@ a ball on each side of the knuckle.
 **Roll (servo 2).** Looking forward along the arm (+x), each wrist ball's angle
 around the band center, from straight up. Calibration learns each ball's angle
 with the palm down and how far the angles move per degree the arm's hand turns
-(the gain: about 1, or about −1 if you mirror the arm). Each ball in view then
-gives a roll; with three or more, the middle one is used, so one misread ball
-does not move it.
+(the gain: about 1, or about −1 if you mirror the arm). With `TRACK_BAND_ORDER`,
+the learned angles are then replaced by the evenly spaced ones that fit them
+best. That happens only if they are typically within 35° of those; otherwise
+the order is probably wrong, each ball keeps its own angle, and the terminal
+says to check it. A calibration saved before the order was set gets it when it
+loads, at startup or with **l**. Each ball in view then gives a roll; with
+three or more, the middle one is used, so one misread ball does not move it.
+
+Our first full calibration (December 8, 03:28) learned orange 27°, cyan −6°,
+red −129° and green 104°, in our order but unevenly. Even spacing puts them at
+35°, −37°, −109° and 107°, with blue at 179°. The middle of orange and cyan is
+then about straight up, as on the band. With only orange and cyan in view, the
+31° on cyan would have put about 15° of error into the roll.
 
 **Pitch (servo 3).** The angle above horizontal of the line from the band center
 to a knuckle ball. Calibration learns each knuckle ball's angle with the hand
@@ -114,9 +134,9 @@ turns it like a forearm and servo 3 tilts it like a wrist (see
 The arm adds roll to servo 2's palm-down position and pitch to servo 3's level
 angle (`kin_solve_hand` in `modules/kinematics.c`), limited to each servo's
 range, at the joint speed limit (`ARM_SPEED_DEG_S`). Changes under 2° are ignored. Servo 2's palm-down position
-(0°) is at the end of its travel, so it turns only one way, up to about 236°.
-Only the forward hand orientation is turned and tilted; the backward one stays
-level and palm down.
+is 90° (since December 8, 2026), so the hand turns 90° one way and about 146°
+the other. Only the forward hand orientation is turned and tilted; the backward
+one is no longer used, since its palm-down position is beyond servo 2's travel.
 
 ## Lost markers
 
@@ -149,8 +169,8 @@ camera, calibrate again.
    cameras.
 2. Mount both cameras above hand height. Check in the camera terminal that the
    band and the top knuckle ball (`top` after a camera's colors) are seen.
-3. Press **c**: the 18 points, then the 8 hand poses. Or **o** for the poses
-   alone, keeping the camera calibration. Use `scripts/camera-terminal.py` so
-   both lines are saved.
+3. Press **c**: the 18 points, then the 9 hand poses. Or **o** for the poses
+   alone, keeping the camera calibration (**p** for the points alone). Use
+   `scripts/camera-terminal.py` so each run is saved in `calibration/arm/`.
 4. Follow and check the `roll` and `pitch` on the status line by hand before
    relying on the arm's servo 2 and 3.

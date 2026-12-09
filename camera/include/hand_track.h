@@ -15,7 +15,7 @@
  * one; otherwise the packet is not valid and the arm holds. The target is
  * limited to the range in track_range.h, then smoothed (EMA).
  *
- * Calibrated (press c, or a saved line in track_calibration.h): the arm visits
+ * Calibrated (press c, or a saved file in calibration/arm/): the arm visits
  * a few positions and the user puts the band at the matching place for each.
  * The board learns each camera's view from that, so cameras can be turned, tilted
  * and placed anywhere both see the hand, and the hand area can be bigger than
@@ -170,6 +170,22 @@
 #define TRACK_FOCAL_X_PX 273.7f
 #define TRACK_FOCAL_Y_PX 285.7f
 
+/* Time between position packets, and between calls to track_update. Every new
+   camera image in between is used. */
+#ifndef TRACK_PERIOD_MS
+#define TRACK_PERIOD_MS 50U
+#endif
+
+/* Calibrated and following: while only one camera sees the band, for up to this
+   long after both last did, the arm goes on with the point on that camera's line
+   of sight nearest to the last position both cameras gave. That camera then sees
+   the moves across its view but not toward or away from it, and roll and pitch
+   hold. 0 = off: the arm holds whenever either camera loses the band. Not
+   calibrated, it always holds. */
+#ifndef TRACK_ONE_CAM_MS
+#define TRACK_ONE_CAM_MS 300U
+#endif
+
 /* With no new image for this long, a camera counts as not seeing the band. Short,
    so an old position from one camera is not combined with new ones from the
    other for long. */
@@ -321,6 +337,11 @@ typedef struct {
     bool disagree;              /* holding because it is over TRACK_MAX_Z_GAP_MM */
     float mismatch_px;          /* calibrated: how far the cameras are from agreeing */
     track_hand_t hand, origin;
+    /* Following on one camera (TRACK_ONE_CAM_MS) */
+    bool both_set;              /* both_xyz holds the last position both cameras gave */
+    float both_xyz[3];
+    unsigned since_both;        /* updates since then */
+    int one_cam;                /* this update: following on camera 0 (A) or 1 (B) alone; -1 = not */
     bool target_set;            /* x, y, z hold a target */
     float x, y, z;              /* smoothed arm target, mm */
     track_hand_t readings[TRACK_ORIGIN_SAMPLES];
@@ -350,9 +371,13 @@ typedef struct {
     unsigned orient_pose;           /* orientation pose the arm shows */
     track_orient_raw_t orient_reading[TRACK_ORIGIN_SAMPLES];
     track_orient_raw_t orient_saved[TRACK_ORIENT_POSES];
-    float orient_roll_rms, orient_pitch_rms;  /* from the last orientation fit */
+    track_orient_result_t orient_fit;   /* how each part of the last orientation fit went */
     float distance_sum[TRACK_ORIENT_DISTANCES];     /* calibrating: of balls both cameras saw */
     unsigned distance_count[TRACK_ORIENT_DISTANCES];
+
+    /* A calibration run (c, p or o) changed the calibration in use. Once the run
+       has ended, main prints the calibration for saving and clears this. */
+    bool cal_unsaved;
 } track_state_t;
 
 /* Finds the band center in one new image. Start with a zeroed band and use a
@@ -373,7 +398,8 @@ track_cam_point_t track_read_band(track_band_t *band, uint32_t now_ms);
 /* Band center from both cameras' image points. */
 track_hand_t track_locate(track_cam_point_t a, track_cam_point_t b);
 
-/* Starts waiting, with the calibration from track_calibration.h if it has one. */
+/* Starts waiting, with the calibration built in (track_calibration.h: the file
+   chosen in calibration/arm/) if there is one. */
 void track_init(track_state_t *state);
 
 /* Not calibrated: stops following and averages a new origin. When it succeeds,
@@ -405,9 +431,11 @@ void track_set_balls(track_state_t *state, const track_cam_point_t a[TRACK_NUM_S
    and shows each pose (track_orient_pose), and capture saves the angles the user's
    hand gives. After the last pose, roll and pitch are fitted. Each part that fits
    replaces the old one; one that does not keeps it. Stopping during the poses
-   keeps the new camera calibration. Start orientation runs only the poses; it
-   returns false without TRACK_ORIENT or the camera calibration. */
+   keeps the new camera calibration. Start position runs only the points (p).
+   Start orientation runs only the poses (o); it returns false without
+   TRACK_ORIENT or the camera calibration. */
 void track_start_calibration(track_state_t *state);
+void track_start_position(track_state_t *state);
 bool track_start_orientation(track_state_t *state);
 void track_capture_point(track_state_t *state);
 bool track_previous_point(track_state_t *state);
@@ -419,10 +447,25 @@ bool track_accept_calibration(track_state_t *state);
 void track_cal_target(unsigned point, float xyz[3]);
 const char *track_cal_name(unsigned point);
 
-/* Call once per pair of camera readings. Fills the packet's flags (valid while
-   calibrating, and while following with a good position) and x, y, z. Roll and
+/* A saved calibration, sent by scripts/camera-terminal.py (l), one line at a
+   time as the board prints them. Parse reads "#define TRACK_CALIBRATION
+   { { 12 numbers }, { 12 numbers } }" or "#define TRACK_ORIENT_CALIBRATION
+   { 14 numbers }" and returns false unless the line is complete. Load
+   calibration stops any run, uses it and clears the orientation: a saved file
+   holds its own orientation line, sent next, if it has one. Load orientation
+   returns false without a camera calibration; it applies TRACK_BAND_ORDER
+   (track_orient_use_band_order), as does the built-in TRACK_ORIENT_CALIBRATION
+   at startup. */
+bool track_parse_calibration(const char *line, track_calibration_t *cal);
+bool track_parse_orientation(const char *line, track_orient_cal_t *orient);
+void track_load_calibration(track_state_t *state, const track_calibration_t *cal);
+bool track_load_orientation(track_state_t *state, const track_orient_cal_t *orient);
+
+/* Call once per pair of camera readings, every TRACK_PERIOD_MS. Fills the
+   packet's flags (valid while calibrating, and while following with a good
+   position, from one camera for up to TRACK_ONE_CAM_MS) and x, y, z. Roll and
    pitch: while calibrating, the pose (level and palm down during the points);
-   while following, when measured. */
+   while following, when measured (both cameras). */
 track_event_t track_update(track_state_t *state, track_cam_point_t a, track_cam_point_t b,
                            track_position_t *position);
 

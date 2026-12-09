@@ -32,19 +32,22 @@ UART, while the camera board uses that channel for SPI.
 
 - `0` (default): wrist band tracking. It reads every new image from both cameras.
   Each camera estimates the band center in each image from any listed colors it sees (`TRACK_COLORS`, one or more of `s1` to `s7`, default
-  all seven), remembering where each ball is on the band. The middle value
+  our five band colors), remembering where each ball is on the band. Roll takes
+  the band balls as evenly spaced in `TRACK_BAND_ORDER`, their order around the
+  band (`../context/hand-tracking-markers.md`). The middle value
   from the images since the last packet is that camera's reading. Both cameras
   together give the 3D position (`source/hand_track.c`; settings in `Makefile` and
   `include/hand_track.h`). After calibrating (**c** on the debug UART: the arm
   visits 18 points and the user matches each with the band), each camera has a
   fitted camera model (`source/track_calibrate.c`). The arm target is then the
   matching arm position, whatever the cameras' placement and rotation.
-  `../scripts/camera-terminal.py` saves the printed line into
-  `include/track_calibration.h`, so later builds start calibrated. With knuckle
+  `../scripts/camera-terminal.py` saves the printed calibration as a new file in
+  `../calibration/arm/` (**l** there loads one while running); builds start with
+  the most recent file there and follow it without Enter. **p** calibrates the position only. With knuckle
   balls (`TRACK_KNUCKLE_TOP`, `TRACK_KNUCKLE_BOTTOM`), the band's balls also give
   the hand's roll and the knuckle balls its pitch (`source/hand_orient.c`):
-  **c** goes on to 8 hand poses after the points, **o** runs only those, and
-  their line is saved the same way. Without calibration,
+  **c** goes on to 9 hand poses after the points, **o** runs only those, and
+  their line is saved in the same file. Without calibration,
   the target is relative to an origin set with Enter. Sends a position packet (`../library/track_packet.h`)
   over XBee every 50 ms (`source/xbee.c`, interrupt driven; timed by
   `source/cam_clock.c`, which uses SysTick) and prints a summary twice a second. It

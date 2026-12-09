@@ -43,6 +43,8 @@
 #include "modules/robot.h"
 #include "modules/ik.h"
 #include "modules/track.h"
+#include "modules/fsr.h"
+#include "modules/imu.h"
 
 int main(void)
 {
@@ -54,12 +56,19 @@ int main(void)
         CY_ASSERT(0);
     }
 
+#if defined(APP_FSR)
+    /* Fingertip contact on the user LEDs, by interrupt, alongside any demo. */
+    fsr_init();
+#endif
+
 #if defined(APP_ARM_TEST)
     arm_run();
 #elif defined(APP_ROB_TEST)
     rob_run();
 #elif defined(APP_IK_TEST)
     ik_run();
+#elif defined(APP_IMU_TEST)
+    imu_run();
 #elif defined(APP_SWEEP)
     track_sweep_run();
 #elif defined(APP_TRACK)

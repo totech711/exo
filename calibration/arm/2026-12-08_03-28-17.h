@@ -1,0 +1,5 @@
+/* Camera board calibration (position and orientation), saved by scripts/camera-terminal.py on 2026-12-08 03:28:17.
+   The camera board is built with the most recent file here;
+   press l in the camera terminal to load another. */
+#define TRACK_CALIBRATION { { 387.447479, -80.9113998, 19.612751, -25349.3066, 23.8986397, -1.59001935, -147.428162, 12082.2168, 0.994735658, 0.059795972, 0.0832187533, -13.3340807 }, { -102.751373, -117.417374, 10.6922178, 27640.9023, 45.7262535, -34.5522575, -137.535217, 11088.3818, 0.965301275, -0.194350079, 0.174417719, -15.5585289 } }
+#define TRACK_ORIENT_CALIBRATION { 1.15958011, -128.786148, 27.0539322, 1000, 104.236618, -5.7797761, 1000, 1000, 0.604937196, 37.1936111, -34.4553452, 14.1452761, 29.6166954, 51.9114494 }

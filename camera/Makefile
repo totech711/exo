@@ -110,13 +110,22 @@ DEFINES+=PIXY_TEST=$(PIXY_TEST)
 # cameras. Each camera estimates the band center from any of them it sees, and
 # the hand's roll (servo 2) from where they are around the wrist. For a single
 # ball, list only its color.
-TRACK_COLORS ?= s1 s2 s3 s4 s6
+# Ours: red, orange, green, cyan, blue.
+TRACK_COLORS ?= s1 s2 s4 s5 s6
+# The same colors in their order around the band, either way round and starting
+# anywhere, if the balls are about evenly spaced. Roll then learns one angle for
+# the whole band: a ball learned a little off is corrected, and a ball never seen
+# during calibration (the one under the wrist) still counts. Calibrations
+# saved before get it when they load. Leave it empty to learn each ball's angle
+# on its own (any spacing). Ours, clockwise: orange, cyan, red, blue, green;
+# orange and cyan on top with the palm down.
+TRACK_BAND_ORDER ?= s2 s5 s1 s6 s4
 # Knuckle balls for the hand's pitch (servo 3), on the middle finger's knuckle:
 # top = back of the hand, bottom = palm side. One signature each, not a band
 # color, or none. With neither, roll and pitch are off (c calibrates positions
-# only, and there is no o).
-TRACK_KNUCKLE_TOP ?= s5
-TRACK_KNUCKLE_BOTTOM ?= s7
+# only, and there is no o). Ours: violet (purple) on top, yellow below.
+TRACK_KNUCKLE_TOP ?= s7
+TRACK_KNUCKLE_BOTTOM ?= s3
 # Most distance between any two balls on the band (mm).
 TRACK_BAND_MM ?= 100
 # Ignore objects narrower or shorter than this many pixels.
@@ -149,6 +158,18 @@ TRACK_MAX_Z_GAP_MM ?= 0
 TRACK_ORIGIN_SAMPLES ?= 10
 # Smoothing, above 0 up to 1: lower is smoother but slower, 1 is off.
 TRACK_EMA_ALPHA ?= 0.4
+# Calibrated: when one camera loses the band, keep following on the other for up
+# to this many ms (the moves toward or away from it are not seen meanwhile; roll
+# and pitch hold). 0 = hold whenever either camera loses the band.
+TRACK_ONE_CAM_MS ?= 300
+# Calibration built in, and followed at startup: a file in calibration/arm/
+# (saved there by scripts/camera-terminal.py). The default is the most recent:
+# files are named by the time they were saved (2026-12-08_15-42-10.h), so that is
+# the last of those by name. Without any, the first .h file there by name. Set it
+# to another file's name to start with that one, or to none to start uncalibrated.
+TRACK_CALIBRATION_DIR=../calibration/arm
+TRACK_CALIBRATION_FILE ?= $(notdir $(firstword $(lastword $(sort $(wildcard $(TRACK_CALIBRATION_DIR)/[0-9]*.h))) \
+                          $(sort $(wildcard $(TRACK_CALIBRATION_DIR)/*.h))))
 
 TRACK_COMMA:=,
 TRACK_COLOR_LIST:=$(sort $(subst S,s,$(subst $(TRACK_COMMA), ,$(TRACK_COLORS))))
@@ -160,6 +181,18 @@ $(error TRACK_COLORS has invalid entries: $(filter-out s1 s2 s3 s4 s5 s6 s7,$(TR
 endif
 # s4 becomes TRACK_S4=1
 DEFINES+=$(patsubst s%,TRACK_S%=1,$(TRACK_COLOR_LIST))
+# s2 s5 s1 s6 s4 becomes TRACK_BAND_ORDER=25164
+TRACK_BAND_LIST:=$(subst S,s,$(subst $(TRACK_COMMA), ,$(TRACK_BAND_ORDER)))
+ifneq ($(TRACK_BAND_LIST),)
+ifneq ($(sort $(TRACK_BAND_LIST)),$(TRACK_COLOR_LIST))
+$(error TRACK_BAND_ORDER ($(TRACK_BAND_LIST)) must list the TRACK_COLORS ($(TRACK_COLOR_LIST)), each once)
+endif
+ifneq ($(words $(TRACK_BAND_LIST)),$(words $(TRACK_COLOR_LIST)))
+$(error TRACK_BAND_ORDER ($(TRACK_BAND_LIST)) must list each of the TRACK_COLORS once)
+endif
+TRACK_EMPTY:=
+DEFINES+=TRACK_BAND_ORDER=$(subst $(TRACK_EMPTY) ,,$(patsubst s%,%,$(TRACK_BAND_LIST)))
+endif
 TRACK_KNUCKLES:=$(subst S,s,$(TRACK_KNUCKLE_TOP) $(TRACK_KNUCKLE_BOTTOM))
 ifneq ($(filter-out s1 s2 s3 s4 s5 s6 s7 none,$(TRACK_KNUCKLES)),)
 $(error TRACK_KNUCKLE_TOP and TRACK_KNUCKLE_BOTTOM must each be one of s1 to s7, or none)
@@ -175,7 +208,16 @@ DEFINES+=TRACK_BAND_MM=$(TRACK_BAND_MM) TRACK_MIN_SIZE_PX=$(TRACK_MIN_SIZE_PX) T
 DEFINES+=TRACK_ORIGIN_SAMPLES=$(TRACK_ORIGIN_SAMPLES) TRACK_CAL_ROUNDS=$(TRACK_CAL_ROUNDS)
 DEFINES+=TRACK_DIST_A_MM=$(TRACK_DIST_A_MM) TRACK_DIST_B_MM=$(TRACK_DIST_B_MM)
 DEFINES+=TRACK_CAM_B_ON_RIGHT=$(TRACK_CAM_B_ON_RIGHT) TRACK_EMA_ALPHA=$(TRACK_EMA_ALPHA)
+DEFINES+=TRACK_ONE_CAM_MS=$(TRACK_ONE_CAM_MS)U
 DEFINES+=TRACK_SCALE_X=$(TRACK_SCALE_X) TRACK_SCALE_Y=$(TRACK_SCALE_Y) TRACK_SCALE_Z=$(TRACK_SCALE_Z)
+ifneq ($(filter-out none,$(TRACK_CALIBRATION_FILE)),)
+ifeq ($(wildcard $(TRACK_CALIBRATION_DIR)/$(TRACK_CALIBRATION_FILE)),)
+$(error TRACK_CALIBRATION_FILE: no $(TRACK_CALIBRATION_FILE) in calibration/arm)
+endif
+# track_calibration.h includes it as "arm/<name>", found through ../calibration.
+DEFINES+=TRACK_CALIBRATION_FILE='"arm/$(TRACK_CALIBRATION_FILE)"'
+INCLUDES+=../calibration
+endif
 
 # Select softfp or hardfp floating point. Default is softfp.
 VFP_SELECT=

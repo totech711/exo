@@ -39,8 +39,10 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <string.h>
 #include "cybsp.h"
 #include "cy_utils.h"
+#include "cycfg_peripherals.h"
 #include "pixy.h"
 #include "pixy_packet.h"
 #include "cam_clock.h"
@@ -55,11 +57,12 @@
 #define PIXY_TEST 0
 #endif
 
-// Time between position packets. Every new camera image in between is used.
-#define TRACK_PERIOD_MS 50U
-
 // Time between status lines on the debug UART
 #define STATUS_PERIOD_MS 500U
+
+// Longest line accepted from the terminal: a saved calibration line it sends
+#define LINE_SIZE 600U
+
 
 // Which signatures to request in test mode: PIXY_SIGMAP_ALL = signatures 1-7,
 // or pick some, e.g. (PIXY_SIG(1) | PIXY_SIG(4))
@@ -140,6 +143,57 @@ int main(void)
 }
 
 #else
+// Where the calibration in use at startup came from (camera/Makefile picks a
+// file in calibration/arm/)
+#if defined(TRACK_CALIBRATION_FILE)
+static const char start_calibration[] = "calibration/" TRACK_CALIBRATION_FILE;
+#elif defined(TRACK_CALIBRATION)
+static const char start_calibration[] = "the built-in calibration";
+#else
+static const char start_calibration[] = "none";
+#endif
+
+/* Startup with a built-in calibration: following starts this long after the
+   banner, so that scripts/camera-terminal.py can first send a newer saved
+   calibration (it reads the "Built-in calibration:" line). Any key before then
+   cancels it: a loaded calibration follows by itself, s stays stopped. */
+#ifndef TRACK_START_WAIT_MS
+#define TRACK_START_WAIT_MS 1000U
+#endif
+static bool follow_pending;
+static uint32_t follow_at;
+
+/* Keys typed in the terminal arrive by interrupt into rx_data, so none are lost
+   while the board prints, and a whole saved calibration sent by
+   scripts/camera-terminal.py (both lines) fits. */
+#define RX_SIZE 1024U                   /* a power of 2 */
+static volatile uint8_t rx_data[RX_SIZE];
+static volatile uint32_t rx_head;       /* written by the interrupt */
+static volatile uint32_t rx_tail;       /* written by the main loop */
+
+// Runs when the terminal UART receives data. It holds up to two bytes, so read
+// until it is empty. Bytes that do not fit are dropped.
+void CYBSP_DEBUG_UART_RECEIVE_EVENT_HANDLER(void)
+{
+    XMC_UART_CH_ClearStatusFlag(CYBSP_DEBUG_UART_HW, XMC_UART_CH_STATUS_FLAG_RECEIVE_INDICATION |
+                                                     XMC_UART_CH_STATUS_FLAG_ALTERNATIVE_RECEIVE_INDICATION);
+    while ((CYBSP_DEBUG_UART_HW->RBUFSR & (USIC_CH_RBUFSR_RDV0_Msk | USIC_CH_RBUFSR_RDV1_Msk)) != 0U) {
+        const uint8_t byte = (uint8_t)XMC_UART_CH_GetReceivedData(CYBSP_DEBUG_UART_HW);
+        const uint32_t next = (rx_head + 1U) & (RX_SIZE - 1U);
+        if (next != rx_tail) {
+            rx_data[rx_head] = byte;
+            rx_head = next;
+        }
+    }
+}
+
+static bool next_key(char *key)
+{
+    if (rx_tail == rx_head) return false;
+    *key = (char)rx_data[rx_tail];
+    rx_tail = (rx_tail + 1U) & (RX_SIZE - 1U);
+    return true;
+}
 
 // What happened with one camera since the last status line
 typedef struct {
@@ -183,7 +237,12 @@ static void print_status(const track_state_t *s, const track_band_t band[PIXY_NU
     print_cam('A', &band[0], &stats[0], now);
     print_cam('B', &band[1], &stats[1], now);
     // While calibrating only the pixels matter: the band's position is not known yet.
-    if (s->located && s->mode != TRACK_CALIBRATING) {
+    if (s->one_cam >= 0 && s->mode == TRACK_FOLLOWING) {
+        printf("band at arm %ld %ld %ld mm from camera %c alone (%c lost it %u ms ago)  ", lroundf(s->hand.x),
+               lroundf(s->hand.y), lroundf(s->hand.z), s->one_cam ? 'B' : 'A', s->one_cam ? 'A' : 'B',
+               s->since_both * TRACK_PERIOD_MS);
+    }
+    else if (s->located && s->mode != TRACK_CALIBRATING) {
         if (s->cal.valid)
             printf("band at arm %ld %ld %ld mm, mismatch %ld px  ", lroundf(s->hand.x),
                    lroundf(s->hand.y), lroundf(s->hand.z), lroundf(s->mismatch_px));
@@ -233,6 +292,10 @@ static void print_status(const track_state_t *s, const track_band_t band[PIXY_NU
         printf("-> arm holds, cameras disagree on height\n");
     else if (band[0].center.seen && band[1].center.seen && !s->located)
         printf("-> arm holds, the cameras do not see one place (calibrate again?)\n");
+    else if (s->mode == TRACK_FOLLOWING && s->cal.valid && TRACK_ONE_CAM_MS > 0U &&
+             band[0].center.seen != band[1].center.seen)
+        printf("-> arm holds, camera %c has not seen a listed color for over %u ms\n",
+               band[0].center.seen ? 'B' : 'A', (unsigned)TRACK_ONE_CAM_MS);
     else
         printf("-> arm holds, both cameras must see a listed color\n");
 }
@@ -262,7 +325,7 @@ static void print_orient_intro(void)
     printf("Enter = save the pose, b = back one pose, s = stop (keeps the previous orientation calibration)\n");
 }
 
-// The orientation line for track_calibration.h: roll gain, each signature's wrist ball
+// The orientation line of a saved calibration: roll gain, each signature's wrist ball
 // angle, pitch gain, top and bottom knuckle angles (1000 = not learned), then the
 // distances from the band center to the wrist balls and each knuckle ball (0 = not known)
 static void print_orient_calibration(const track_orient_cal_t *o)
@@ -274,35 +337,80 @@ static void print_orient_calibration(const track_orient_cal_t *o)
     printf(" }\n");
 }
 
-static void print_orient_done(const track_state_t *s)
+// After the wrist balls of a roll calibration: whether they are taken as evenly
+// spaced in the band order (TRACK_BAND_ORDER, camera/Makefile)
+static void print_band_order(const track_orient_cal_t *o)
 {
-    printf("Orientation calibrated.\n");
-    if (s->orient.roll_gain != 0.0f) {
-        printf("  Roll (servo 2): ");
-        if (s->orient_roll_rms > 0.0f) printf("typical error %.0f degrees, ", (double)s->orient_roll_rms);
-        printf("from wrist balls");
-        for (unsigned sig = 1; sig <= TRACK_NUM_SIGS; sig++)
-            if (s->orient.ball_deg[sig - 1U] != TRACK_ORIENT_UNKNOWN) printf(" S%u", sig);
-        printf("\n");
-    } else {
-        printf("  Roll (servo 2): not calibrated. The wrist balls must be located while the hand turns.\n");
-    }
-    if (s->orient.pitch_gain != 0.0f) {
-        printf("  Pitch (servo 3): ");
-        if (s->orient_pitch_rms > 0.0f) printf("typical error %.0f degrees, ", (double)s->orient_pitch_rms);
-        printf("from the%s%s knuckle ball%s\n", s->orient.top_deg != TRACK_ORIENT_UNKNOWN ? " top" : "",
-               s->orient.bottom_deg != TRACK_ORIENT_UNKNOWN ? " bottom" : "",
-               s->orient.top_deg != TRACK_ORIENT_UNKNOWN && s->orient.bottom_deg != TRACK_ORIENT_UNKNOWN ? "s" : "");
-    } else {
-        printf("  Pitch (servo 3): not calibrated. A knuckle ball must be located while the hand tilts.\n");
-    }
-    printf("To keep it after a reset, this line goes at the end of camera/include/track_calibration.h "
-           "(scripts/camera-terminal.py saves it there for you):\n");
-    print_orient_calibration(&s->orient);
-    printf("Press Enter to follow, o to calibrate the orientation again.\n");
+#ifdef TRACK_BAND_ORDER
+    if (track_orient_in_band_order(o))
+        printf(", evenly spaced in the band order");
+    else
+        printf(". They are not near evenly spaced in TRACK_BAND_ORDER (camera/Makefile), so each ball's own "
+               "angle is used: check the order");
+#else
+    (void)o;
+#endif
 }
 
-// The line to paste into track_calibration.h: enough digits to give back the same floats
+// Why a part of the orientation fit was not used (roll: the turns; otherwise the tilts)
+static void print_fit_problem(const track_orient_part_t *f, bool roll)
+{
+    if (f->fit == TRACK_ORIENT_FIT_UNSEEN) {
+        printf("no %s ball was located at two of the poses that %s the hand, so nothing links them. Keep more "
+               "of the %s in both cameras' view", roll ? "wrist" : "knuckle", roll ? "turn" : "tilt",
+               roll ? "band" : "knuckle balls");
+    } else if (f->fit == TRACK_ORIENT_FIT_GAIN) {
+        printf("your hand %s about %.1f times as far as the arm's (%.1f to %.0f times fits). %s it about as far "
+               "as the arm's", roll ? "turned" : "tilted", (double)fabsf(f->gain), (double)TRACK_ORIENT_MIN_GAIN,
+               (double)TRACK_ORIENT_MAX_GAIN, roll ? "Turn" : "Tilt");
+    } else if (f->fit == TRACK_ORIENT_FIT_SCATTER) {
+        printf("the poses do not line up: typical error %.0f degrees, and at most %.0f fits. %s your hand the "
+               "arm's way at every pose (or the mirror way at every pose), as far as the arm's, and check the "
+               "ball colors", (double)f->rms,
+               (double)(roll ? TRACK_ORIENT_MAX_ROLL_RMS : TRACK_ORIENT_MAX_PITCH_RMS), roll ? "Turn" : "Tilt");
+    }
+}
+
+// One part of an orientation run's result: what fitted, or why not and what is in use
+static void print_orient_part(const track_state_t *s, bool roll)
+{
+    const track_orient_part_t *f = roll ? &s->orient_fit.roll : &s->orient_fit.pitch;
+    const track_orient_cal_t *o = &s->orient;
+    printf("  %s: ", roll ? "Roll (servo 2)" : "Pitch (servo 3)");
+    if (f->fit == TRACK_ORIENT_FIT_OK) {
+        printf("typical error %.0f degrees, ", (double)f->rms);
+        if (roll) {
+            printf("from wrist balls");
+            for (unsigned sig = 1; sig <= TRACK_NUM_SIGS; sig++)
+                if (o->ball_deg[sig - 1U] != TRACK_ORIENT_UNKNOWN) printf(" S%u", sig);
+            print_band_order(o);
+            printf("\n");
+        } else {
+            printf("from the%s%s knuckle ball%s\n", o->top_deg != TRACK_ORIENT_UNKNOWN ? " top" : "",
+                   o->bottom_deg != TRACK_ORIENT_UNKNOWN ? " bottom" : "",
+                   o->top_deg != TRACK_ORIENT_UNKNOWN && o->bottom_deg != TRACK_ORIENT_UNKNOWN ? "s" : "");
+        }
+        return;
+    }
+    printf("did not fit: ");
+    print_fit_problem(f, roll);
+    if ((roll ? o->roll_gain : o->pitch_gain) != 0.0f)
+        printf(". The previous %s calibration is still in use, so the arm %s as before this run. Press o to "
+               "try again.\n", roll ? "roll" : "pitch", roll ? "turns" : "tilts");
+    else
+        printf(". %s stays not calibrated.\n", roll ? "Roll" : "Pitch");
+}
+
+static void print_orient_done(const track_state_t *s)
+{
+    const bool roll = s->orient_fit.roll.fit == TRACK_ORIENT_FIT_OK;
+    const bool pitch = s->orient_fit.pitch.fit == TRACK_ORIENT_FIT_OK;
+    printf("Orientation calibrated%s.\n", roll && pitch ? "" : roll ? " (roll only)" : " (pitch only)");
+    print_orient_part(s, true);
+    print_orient_part(s, false);
+}
+
+// The camera line of a saved calibration: enough digits to give back the same floats
 static void print_calibration(const track_calibration_t *cal)
 {
     printf("#define TRACK_CALIBRATION {");
@@ -324,15 +432,66 @@ static void print_cal_done(const track_state_t *s)
     if (s->cal_rms_mm > 15.0f)
         printf("That is large: the arm will often be off. Calibrate again, matching the arm more "
                "carefully and the same way every time.\n");
-    printf("To keep it after a reset, this line goes at the end of camera/include/track_calibration.h "
-           "(scripts/camera-terminal.py saves it there for you):\n");
-    print_calibration(&s->cal);
     if (s->cal_orient) {
         printf("The camera calibration is in use now. Next, the hand's orientation (s skips it).\n");
         print_orient_intro();
         print_orient_pose(s);
+    }
+}
+
+// The calibration keys, for the end of a message
+static void print_cal_keys(void)
+{
+    printf("c = calibrate again (position and orientation), p = position only%s",
+           TRACK_ORIENT ? ", o = orientation only" : "");
+}
+
+// After a calibration run (c, p or o) that changed the calibration: the lines
+// scripts/camera-terminal.py saves as a new file in calibration/arm/, ending with
+// TRACK_CALIBRATION_END. Each file holds the whole calibration in use.
+static void print_saved(const track_state_t *s)
+{
+    printf("scripts/camera-terminal.py saves this calibration as a new file in calibration/arm/ "
+           "(with screen, save the #define lines there yourself):\n");
+    print_calibration(&s->cal);
+    if (s->orient.roll_gain != 0.0f || s->orient.pitch_gain != 0.0f) print_orient_calibration(&s->orient);
+    printf("#define TRACK_CALIBRATION_END\n");
+    printf("Enter = follow (the arm goes to the position matching the band), ");
+    print_cal_keys();
+    printf(".\n");
+}
+
+// A line starting with '#': a saved calibration line to load (l in
+// scripts/camera-terminal.py sends the camera line, then the orientation line if
+// the file has one). Once the camera line is loaded, the arm follows.
+static void handle_line(track_state_t *state, const char *line, bool too_long)
+{
+    track_calibration_t cal;
+    track_orient_cal_t orient;
+    if (!too_long && track_parse_calibration(line, &cal)) {
+        if (state->mode == TRACK_CALIBRATING) printf("\nCalibration stopped.");
+        track_load_calibration(state, &cal);
+        track_follow(state);
+        printf("\nCamera calibration loaded. Following: the arm goes to the position matching the band. "
+               "s = stop, ");
+        print_cal_keys();
+        printf(".\n");
+    } else if (!too_long && track_parse_orientation(line, &orient)) {
+        if (!track_load_orientation(state, &orient)) {
+            printf("\nNot loaded: the orientation needs a camera calibration first.\n");
+            return;
+        }
+        printf("\nOrientation loaded: roll (servo 2) ");
+        if (orient.roll_gain != 0.0f) {
+            printf("calibrated");
+            print_band_order(&state->orient);
+        } else {
+            printf("not calibrated");
+        }
+        printf(", pitch (servo 3) %s.%s\n", orient.pitch_gain != 0.0f ? "calibrated" : "not calibrated",
+               TRACK_ORIENT ? "" : " Orientation is off in this build (no knuckle colors), so it is not used.");
     } else {
-        printf("Press Enter to follow (the arm goes to the position matching the band), c to calibrate again.\n");
+        printf("\nNot loaded: that is not a complete calibration line. The calibration in use stays.\n");
     }
 }
 
@@ -354,16 +513,51 @@ static void poll_camera(uint8_t cam, float band_px, track_band_t *band, cam_stat
     }
 }
 
-// Enter sets the origin, s stops following
+static void print_cal_start(const track_state_t *state, bool then_orient)
+{
+    printf("\nCalibration: the arm visits %u positions, %u times (%u points). For each, put the band "
+           "where your hand matches the arm's wrist. Your hand area can be bigger than the arm's, "
+           "but match the arm the same way every time.\n", TRACK_CAL_SPOTS,
+           (unsigned)TRACK_CAL_ROUNDS, TRACK_CAL_POINTS);
+    printf("Directions are the arm's: forward = reaching out (+x), left = the arm's left (+y), up (+z).\n");
+    if (then_orient)
+        printf("Then the arm shows %u hand poses for the hand's orientation (o runs only those).\n",
+               TRACK_ORIENT_POSES);
+    else if (TRACK_ORIENT)
+        printf("Position only: the orientation calibration in use stays (o calibrates it).\n");
+    printf("Enter = save the point, b = back one point, s = stop (keeps the previous calibration)\n");
+    print_cal_point(state);
+}
+
+// Enter sets the origin or follows, s stops; c, p and o calibrate; a line
+// starting with '#' loads a saved calibration
 static void handle_keys(track_state_t *state)
 {
-    const uint32_t rx_flags = XMC_UART_CH_STATUS_FLAG_RECEIVE_INDICATION |
-                              XMC_UART_CH_STATUS_FLAG_ALTERNATIVE_RECEIVE_INDICATION;
+    static char line[LINE_SIZE];
+    static size_t line_length;
+    static bool in_line, too_long;      // collecting a line that started with '#'
+    char key;
 
-    while (XMC_UART_CH_GetStatusFlag(CYBSP_DEBUG_UART_HW) & rx_flags) {
-        XMC_UART_CH_ClearStatusFlag(CYBSP_DEBUG_UART_HW, rx_flags);
-        char key = (char)XMC_UART_CH_GetReceivedData(CYBSP_DEBUG_UART_HW);
-        if (key == '\r' || key == '\n') {
+    while (next_key(&key)) {
+        follow_pending = false;
+        if (in_line) {
+            if (key == '\r' || key == '\n') {
+                line[line_length] = '\0';
+                in_line = false;
+                handle_line(state, line, too_long);
+            } else if (line_length + 1U < LINE_SIZE) {
+                line[line_length++] = key;
+            } else {
+                too_long = true;
+            }
+            continue;
+        }
+        if (key == '#') {
+            in_line = true;
+            too_long = false;
+            line[0] = key;
+            line_length = 1;
+        } else if (key == '\r' || key == '\n') {
             if (state->mode == TRACK_CALIBRATING) {
                 if (!state->cal_capturing) printf("\nHold %s still while %u readings are averaged...\n",
                                                   state->cal_orient ? "your hand" : "the band",
@@ -378,16 +572,10 @@ static void handle_keys(track_state_t *state)
             }
         } else if (key == 'c' || key == 'C') {
             track_start_calibration(state);
-            printf("\nCalibration: the arm visits %u positions, %u times (%u points). For each, put the band "
-                   "where your hand matches the arm's wrist. Your hand area can be bigger than the arm's, "
-                   "but match the arm the same way every time.\n", TRACK_CAL_SPOTS,
-                   (unsigned)TRACK_CAL_ROUNDS, TRACK_CAL_POINTS);
-            printf("Directions are the arm's: forward = reaching out (+x), left = the arm's left (+y), up (+z).\n");
-            if (TRACK_ORIENT)
-                printf("Then the arm shows %u hand poses for the hand's orientation (o runs only those).\n",
-                       TRACK_ORIENT_POSES);
-            printf("Enter = save the point, b = back one point, s = stop (keeps the previous calibration)\n");
-            print_cal_point(state);
+            print_cal_start(state, TRACK_ORIENT);
+        } else if (key == 'p' || key == 'P') {
+            track_start_position(state);
+            print_cal_start(state, false);
         } else if (key == 'o' || key == 'O') {
             if (track_start_orientation(state)) {
                 printf("\nOrientation calibration: the camera calibration stays as it is.\n");
@@ -418,7 +606,7 @@ static void handle_keys(track_state_t *state)
             if (state->cal.valid) {
                 track_forget_calibration(state);
                 printf("\nCalibration dropped: using the hand frame settings. Enter = set the origin, "
-                       "c = calibrate.\n");
+                       "c = calibrate (p = position only).\n");
             }
         } else if (key == 's' || key == 'S') {
             if (state->mode == TRACK_CALIBRATING && state->cal_orient)
@@ -442,6 +630,8 @@ int main(void)
 
     if (!cam_clock_init()) CY_ASSERT(0);
     xbee_tx_init();
+    NVIC_SetPriority(CYBSP_DEBUG_UART_RECEIVE_EVENT_IRQN, 10U);
+    NVIC_EnableIRQ(CYBSP_DEBUG_UART_RECEIVE_EVENT_IRQN);
 
     static track_band_t band[PIXY_NUM_CAMS];         // each camera's view of the band
     cam_stats_t stats[PIXY_NUM_CAMS] = { { 0 } };
@@ -461,16 +651,36 @@ int main(void)
         printf("Hand orientation: wrist balls (the band) for roll, servo 2; knuckle balls");
         if (TRACK_KNUCKLE_TOP) printf(" S%u (top)", (unsigned)TRACK_KNUCKLE_TOP);
         if (TRACK_KNUCKLE_BOTTOM) printf(" S%u (bottom)", (unsigned)TRACK_KNUCKLE_BOTTOM);
-        printf(" for pitch, servo 3. %s\n",
-               state.orient.roll_gain != 0.0f || state.orient.pitch_gain != 0.0f ?
-               "Orientation calibrated (saved in track_calibration.h)." : "Orientation not calibrated (o).");
+        printf(" for pitch, servo 3. ");
+        if (state.orient.roll_gain != 0.0f || state.orient.pitch_gain != 0.0f) {
+            printf("Orientation calibrated: roll %s", state.orient.roll_gain != 0.0f ? "yes" : "no (o)");
+            if (state.orient.roll_gain != 0.0f) print_band_order(&state.orient);
+            printf(", pitch %s.\n", state.orient.pitch_gain != 0.0f ? "yes" : "no (o)");
+        } else {
+            printf("Orientation not calibrated (o).\n");
+        }
     }
-    if (state.cal.valid)
-        printf("Calibrated (saved in track_calibration.h). Enter = follow, c = calibrate again, %s"
-               "u = drop the calibration, s = stop\n\n", TRACK_ORIENT ? "o = calibrate the orientation, " : "");
-    else
-        printf("Not calibrated: using the hand frame settings. Enter = set the origin (the arm then "
-               "moves to home), c = calibrate, s = stop\n\n");
+    // scripts/camera-terminal.py reads this line, and sends the newest saved
+    // calibration if it is another
+    printf("Built-in calibration: %s\n", start_calibration);
+    if (state.cal.valid) {
+        // Calibrated at startup: follow after a moment, without Enter
+        follow_pending = true;
+        follow_at = cam_clock_ms() + TRACK_START_WAIT_MS;
+        printf("Calibration %s: following in %u s (the arm then goes to the position matching the band), "
+               "unless the camera terminal sends a newer saved calibration first. s = stop, Enter = follow now, ",
+               start_calibration, (unsigned)((TRACK_START_WAIT_MS + 999U) / 1000U));
+        print_cal_keys();
+        printf(", u = drop the calibration\n\n");
+    } else {
+#if defined(TRACK_CALIBRATION) || defined(TRACK_CALIBRATION_FILE)
+        printf("Not calibrated: %s has no camera calibration.", start_calibration);
+#else
+        printf("Not calibrated: calibration/arm/ had no calibration when this was built.");
+#endif
+        printf(" Using the hand frame settings. Enter = set the origin (the arm then moves to home), "
+               "c = calibrate, p = position only, s = stop\n\n");
+    }
 
     uint32_t next_packet = cam_clock_ms() + TRACK_PERIOD_MS;
     uint32_t next_status = cam_clock_ms() + STATUS_PERIOD_MS;
@@ -492,6 +702,11 @@ int main(void)
             next_packet = now + TRACK_PERIOD_MS;
 
         handle_keys(&state);
+        if (follow_pending && (int32_t)(now - follow_at) >= 0) {
+            follow_pending = false;
+            if (track_follow(&state))
+                printf("\nFollowing: the arm goes to the position matching the band.\n");
+        }
 
         track_cam_point_t seen_a = track_read_band(&band[0], now);
         track_cam_point_t seen_b = track_read_band(&band[1], now);
@@ -549,9 +764,16 @@ int main(void)
         } else if (event == TRACK_EVENT_ORIENT_DONE) {
             print_orient_done(&state);
         } else if (event == TRACK_EVENT_ORIENT_FAILED) {
-            printf("Orientation calibration failed: neither roll nor pitch fits. Turn and tilt your hand about "
-                   "as far as the arm, and check that both cameras see the balls. The previous orientation "
-                   "calibration (if any) is still in use. Press o to try again.\n");
+            printf("Orientation calibration failed: neither roll nor pitch fits.\n");
+            print_orient_part(&state, true);
+            print_orient_part(&state, false);
+        }
+
+        // A run that changed the calibration has ended (finished, stopped or
+        // its orientation failed): print it once, for a new file
+        if (state.cal_unsaved && state.mode != TRACK_CALIBRATING) {
+            print_saved(&state);
+            state.cal_unsaved = false;
         }
 
         // Terminal summary twice a second; every packet goes over XBee.

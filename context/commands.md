@@ -74,13 +74,19 @@ and choose `exo.local.code-workspace`.
 
 ## Run a test
 
-1. Set `DEMO ?= hand`, `DEMO ?= arm`, `DEMO ?= ik` or `DEMO ?= sweep` in `Makefile` and
-   save it. `sweep` moves the arm along a smooth test path with the tracking steps
+1. Set `DEMO ?= hand`, `DEMO ?= arm`, `DEMO ?= ik`, `DEMO ?= sweep` or `DEMO ?= imu` in
+   `Makefile` and save it. `sweep` moves the arm along a smooth test path with the tracking steps
    ([details](dual-board-debug.md#sweep-test-is-the-vibration-from-the-steps)).
+   `imu` turns and tilts the arm's hand with the glove's LSM303 (SDA P0.5, SCL P0.11).
+   `IMU ?= 1` with `DEMO ?= track` takes roll and pitch from it instead of the
+   camera board ([details](imu.md)).
 2. For the hand, set `HAND_DURATION_MS` (for example, `2000`). For the arm, set
    the intended `ARM_SERVO_ID`, distinct verified A/B positions, and duration.
-3. Select **Exo: Launch (JLink)** in **Run and Debug** and press **F5**.
-4. It builds and flashes, then pauses at `main`. Press **F5** again to continue.
+3. The fingertip force sensors run alongside every demo except `rob` and light
+   the user LEDs on contact; set `FSR ?= 0` to leave them off
+   ([details](fsr.md)).
+4. Select **Exo: Launch (JLink)** in **Run and Debug** and press **F5**.
+5. It builds and flashes, then pauses at `main`. Press **F5** again to continue.
    Disable other breakpoints to observe continuous movement.
 
 ## Open the serial terminals
@@ -101,8 +107,9 @@ lsof -t /dev/cu.usbmodem0005912152501 | xargs kill; sleep 1; screen /dev/cu.usbm
 ```
 
 **Tab 2, Pixy camera board** (probe 591214369). Run it from the repository
-folder. `scripts/camera-terminal.py` works like `screen` and also saves each
-completed calibration (see below). Quit it with **Ctrl+C**:
+folder. `scripts/camera-terminal.py` works like `screen`, saves every calibration
+as a new file in `calibration/arm/`, and loads saved ones with **l** (see below).
+Quit it with **Ctrl+C**:
 
 ```sh
 lsof -t /dev/cu.usbmodem0005912143691 | xargs kill; sleep 1; python3 scripts/camera-terminal.py
@@ -115,27 +122,45 @@ roll and pitch, so both need matching firmware.
 ### Camera board keys
 
 Click the Pixy tab before pressing a key. Clear the area around the arm before
-calibrating, following or setting the origin.
+calibrating, following or setting the origin: **when the board starts with a
+saved calibration (the newest in `calibration/arm/`), the arm follows the band
+about a second later, without Enter.**
 
 | Key | What it does |
 | --- | --- |
-| **c** | Full calibration: the arm visits 18 points; at each one put the band where the arm is, hold still and press **Enter**. Then the 8 hand poses for roll and pitch. |
-| **o** | Hand poses only (roll and pitch). Keeps the camera calibration, which it needs, so run **c** at least once first. |
+| **c** | Full calibration: the arm visits 18 points; at each one put the band where the arm is, hold still and press **Enter**. Then the 9 hand poses for roll and pitch (the hand turns both ways). |
+| **p** | Position only: the 18 points, no poses. The orientation calibration in use stays. |
+| **o** | Hand poses only (roll and pitch). Keeps the camera calibration, which it needs, so run **c** or **p** at least once first. |
+| **l** | (`camera-terminal.py`, not the board) Load a saved calibration: it lists `calibration/arm/`; type a file name (`.h` optional) or its number, then **Enter**. The arm follows it right away. **Esc** cancels. |
 | **Enter** | While calibrating, saves the point or pose. Otherwise follows; when not calibrated, sets the origin and moves the arm to home. |
 | **b** | Back one point or pose. |
 | **a** | Keeps the calibration with the point it just flagged, as it is. |
 | **s** | Stops. A stopped calibration keeps the previous one. |
 | **u** | Drops the camera calibration (back to the hand frame settings). |
 
-### Saving the calibration
+### Saving and loading calibrations
 
-A finished **c** prints a `#define TRACK_CALIBRATION …` line and a finished **o**
-prints `#define TRACK_ORIENT_CALIBRATION …`. `scripts/camera-terminal.py` writes
-each into `camera/include/track_calibration.h`, replacing the old line of the
-same kind and keeping the other. The next F5 rebuilds the camera firmware, so it
-starts calibrated. A stopped or failed calibration prints no line, so the saved
-one stays. Other options: `--port` for a different camera port, `--no-save` for a
-terminal only.
+Every **c**, **p** or **o** that changes the calibration prints the whole
+calibration in use (the camera line, the orientation line once it is calibrated,
+then `#define TRACK_CALIBRATION_END`). `scripts/camera-terminal.py` saves that
+as a new file in `calibration/arm/`, named by the time, such as
+`2026-12-07_15-42-10.h`. A stopped calibration that changed nothing saves
+nothing. The files are tracked by git, so commit the ones to keep.
+
+- **Startup:** the camera firmware is built with the most recent file in
+  `calibration/arm/`, and follows it about a second after it starts, without
+  Enter. If a newer file was saved since that build, the camera terminal sends
+  it in that second. So every restart uses the most recent calibration while
+  the terminal runs, without F5. With no file it starts uncalibrated.
+- **Use another one now:** press **l** in the camera terminal and pick it.
+- **Go back to an older one:** delete (or move out of the folder) the newer
+  files.
+- **Terminal not running when the board started?** Press **l** and pick the
+  most recent file, or restart the board with the terminal running.
+
+Other options: `--port` for a different camera port, `--dir` for another folder,
+`--no-save` to save nothing (**l** still loads), `--no-auto-load` to keep the
+board's built-in calibration when it starts.
 
 ### Quitting and finding the ports
 
