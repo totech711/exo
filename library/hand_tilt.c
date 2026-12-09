@@ -42,37 +42,77 @@ void tilt_mount_default(tilt_mount_t *mount)
     set_axes(x, z, mount);
 }
 
-/* x = the part of along at right angles to z, as a unit vector. False if it is
-   under min (along nearly parallel to z). */
-static bool across(const float along[3], const float z[3], float min, float x[3])
+static float angle_deg(const float a[3], const float b[3])     /* both unit */
 {
-    const float d = dot(along, z);
-    float v[3];
-    for (unsigned i = 0; i < 3U; i++) { v[i] = along[i] - d * z[i]; }
-    if (!(sqrtf(dot(v, v)) >= min)) { return false; }
-    return unit(v, x);
+    float c = dot(a, b);
+    c = c > 1.0f ? 1.0f : (c < -1.0f ? -1.0f : c);
+    return acosf(c) * DEG_PER_RAD;
 }
 
-bool tilt_mount_from_level(const float up_level[3], const tilt_mount_t *base, tilt_mount_t *mount)
+static bool fail(tilt_fit_t *fit, tilt_fit_result_t result, tilt_pose_t pose, float off)
 {
-    float z[3], x[3];
-    if (!unit(up_level, z) || !across(base->axis[0], z, 0.3f, x)) { return false; }
-    set_axes(x, z, mount);
-    return true;
+    fit->result = result;
+    fit->pose = pose;
+    fit->off_deg = off;
+    return false;
 }
 
-bool tilt_mount_from_poses(const float up_level[3], const float up_tilted[3], tilt_mount_t *mount,
-                           float *tilt_deg)
+bool tilt_mount_fit(const float up[TILT_POSES][3], tilt_pose_t through, tilt_mount_t *mount, tilt_fit_t *fit)
 {
-    float z[3], t[3], x[3];
-    *tilt_deg = 0.0f;
-    if (!unit(up_level, z) || !unit(up_tilted, t)) { return false; }
-    /* Tilting the fingers up moves up toward the fingers: the change is along x. */
-    float v[3];
-    const float d = dot(t, z);
-    for (unsigned i = 0; i < 3U; i++) { v[i] = t[i] - d * z[i]; }
-    *tilt_deg = atan2f(sqrtf(dot(v, v)), d) * DEG_PER_RAD;
-    if (*tilt_deg < TILT_MIN_TILT_DEG || !across(t, z, 1e-3f, x)) { return false; }
+    for (unsigned p = 0; p < TILT_POSES; p++) { fit->tilt_deg[p] = 0.0f; }
+    fit->result = TILT_FIT_OK;
+    fit->pose = TILT_POSE_LEVEL;
+    fit->off_deg = 0.0f;
+
+    /* Level is z. In each tilted pose up moves away from z: toward the fingers
+       when they tilt up, away from them when they tilt down, toward the hand's
+       left when that side goes up. dir[p]: that move, as a unit vector at right
+       angles to z. */
+    float z[3], dir[TILT_POSES][3];
+    if (!unit(up[TILT_POSE_LEVEL], z)) { return fail(fit, TILT_FIT_NO_READING, TILT_POSE_LEVEL, 0.0f); }
+    for (unsigned p = TILT_POSE_FINGERS_UP; p <= (unsigned)through && p < TILT_POSES; p++) {
+        float u[3], v[3];
+        if (!unit(up[p], u)) { return fail(fit, TILT_FIT_NO_READING, (tilt_pose_t)p, 0.0f); }
+        const float d = dot(u, z);
+        for (unsigned i = 0; i < 3U; i++) { v[i] = u[i] - d * z[i]; }
+        fit->tilt_deg[p] = atan2f(sqrtf(dot(v, v)), d) * DEG_PER_RAD;
+        if (fit->tilt_deg[p] < TILT_MIN_TILT_DEG || !unit(v, dir[p])) {
+            return fail(fit, TILT_FIT_TOO_LITTLE, (tilt_pose_t)p, 0.0f);
+        }
+    }
+    if (through < TILT_POSE_FINGERS_DOWN) { return true; }
+
+    /* The fingers' direction from each tilted pose (the turn's left cross z is
+       the fingers' direction: y cross z = x). */
+    float x_from[3][3];
+    for (unsigned i = 0; i < 3U; i++) {
+        x_from[0][i] = dir[TILT_POSE_FINGERS_UP][i];
+        x_from[1][i] = -dir[TILT_POSE_FINGERS_DOWN][i];
+    }
+    float off = angle_deg(x_from[1], x_from[0]);
+    if (off > 45.0f) { return fail(fit, TILT_FIT_WRONG_WAY, TILT_POSE_FINGERS_DOWN, off); }
+    if (through < TILT_POSE_LEFT_UP) { return true; }
+
+    float pitched[3], sum[3], x[3];
+    for (unsigned i = 0; i < 3U; i++) { sum[i] = x_from[0][i] + x_from[1][i]; }
+    (void)unit(sum, pitched);           /* the two are within 45 degrees, so not opposite */
+    cross(dir[TILT_POSE_LEFT_UP], z, x_from[2]);
+    off = angle_deg(x_from[2], pitched);
+    if (off > 45.0f) { return fail(fit, TILT_FIT_WRONG_WAY, TILT_POSE_LEFT_UP, off); }
+
+    for (unsigned i = 0; i < 3U; i++) { sum[i] = x_from[0][i] + x_from[1][i] + x_from[2][i]; }
+    (void)unit(sum, x);
+    float worst = 0.0f;
+    tilt_pose_t worst_pose = TILT_POSE_FINGERS_UP;
+    for (unsigned k = 0; k < 3U; k++) {
+        const float a = angle_deg(x_from[k], x);
+        if (a > worst) {
+            worst = a;
+            worst_pose = (tilt_pose_t)(TILT_POSE_FINGERS_UP + k);
+        }
+    }
+    if (worst > TILT_FIT_MAX_DEG) { return fail(fit, TILT_FIT_DISAGREE, worst_pose, worst); }
+    fit->off_deg = worst;
     set_axes(x, z, mount);
     return true;
 }

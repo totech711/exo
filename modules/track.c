@@ -9,6 +9,9 @@
 #if defined(APP_IMU)
 #include "imu.h"
 #endif
+#if defined(APP_FSR)
+#include "fsr.h"
+#endif
 #include "cybsp.h"
 #include "cy_utils.h"
 #include "xmc_uart.h"
@@ -125,6 +128,56 @@ static void print_link_problem(void)
     print("\n");
 }
 
+#if defined(APP_FSR)
+/* The fingertip FSRs for the status lines: each one's reading now and at rest,
+   which are touching and which aren't used, for example
+   " | FSR 812 30 4095 (rest 400 25 4095), touching 1, not used: 3". */
+static void print_fsr(void)
+{
+    print(" | FSR");
+    for (unsigned ch = 0; ch < FSR_NUM; ++ch) { print(" %u", (unsigned)fsr_reading[ch]); }
+    print(" (rest");
+    for (unsigned ch = 0; ch < FSR_NUM; ++ch) { print(" %u", (unsigned)fsr_rest[ch]); }
+    const uint8_t touching = fsr_contact_mask, unused = (uint8_t)(FSR_ALL & ~fsr_used_mask);
+    print("), touching");
+    if (touching == 0U) { print(" none"); }
+    for (unsigned ch = 0; ch < FSR_NUM; ++ch) {
+        if (touching & (1U << ch)) { print(" %u", ch + 1U); }
+    }
+    if (unused != 0U) {
+        print(", not used:");
+        for (unsigned ch = 0; ch < FSR_NUM; ++ch) {
+            if (unused & (1U << ch)) { print(" %u", ch + 1U); }
+        }
+    }
+}
+
+/* A line whenever an FSR starts or stops touching, with its reading and its
+   resting reading, and when button 1 has taken new resting readings. */
+static void report_fsr(uint8_t *shown, uint16_t *tares)
+{
+    if (fsr_taring) { return; }     /* contact is cleared meanwhile; nothing to say */
+    if (fsr_tares != *tares) {
+        *tares = fsr_tares;
+        *shown = fsr_contact_mask;
+        print("FSRs at rest again (button 1):");
+        for (unsigned ch = 0; ch < FSR_NUM; ++ch) { print(" %u", (unsigned)fsr_rest[ch]); }
+        print("\n");
+        return;
+    }
+    const uint8_t touching = fsr_contact_mask;
+    for (unsigned ch = 0; ch < FSR_NUM; ++ch) {
+        const uint8_t bit = (uint8_t)(1U << ch);
+        if (((touching ^ *shown) & bit) == 0U) { continue; }
+        print("FSR %u %s: reads %u, rest %u\n", ch + 1U, (touching & bit) ? "touching" : "released",
+              (unsigned)fsr_reading[ch], (unsigned)fsr_rest[ch]);
+    }
+    *shown = touching;
+}
+#else
+static void print_fsr(void) {}
+#endif
+
 #if defined(APP_ORIENT_GLOVE)
 /* What the glove's packets say, for the status lines. */
 typedef struct {
@@ -137,24 +190,30 @@ static glove_view_t glove;
 
 /* Ends a status line with the glove's roll and pitch:
    " | glove roll 12 pitch -3", " | glove roll -- pitch 70" (fingers too steep),
-   " | glove: no IMU reading" or " | no glove packets". */
+   " | glove: no IMU reading" or " | no glove packets"; then the FSRs. */
 static void end_line(void)
 {
     if (!glove.seen || glove.lost) {
-        print(" | no glove packets\n");
+        print(" | no glove packets");
     } else if (!glove.roll_ok && !glove.pitch_ok) {
-        print(" | glove: no IMU reading\n");
+        print(" | glove: no IMU reading");
     } else {
         print(" | glove roll ");
         if (glove.roll_ok) { print("%ld", lroundf((float)glove.roll_ddeg / 10.0f)); }
         else { print("--"); }
         print(" pitch ");
-        if (glove.pitch_ok) { print("%ld\n", lroundf((float)glove.pitch_ddeg / 10.0f)); }
-        else { print("--\n"); }
+        if (glove.pitch_ok) { print("%ld", lroundf((float)glove.pitch_ddeg / 10.0f)); }
+        else { print("--"); }
     }
+    print_fsr();
+    print("\n");
 }
 #else
-static void end_line(void) { print("\n"); }
+static void end_line(void)
+{
+    print_fsr();
+    print("\n");
+}
 #endif
 
 static void print_status(status_t status, uint8_t flags)
@@ -232,6 +291,10 @@ void track_run(void)
     uint32_t last_output = now;     /* the last message of any kind */
     printed = false;
     uint32_t last_step = now - TRACK_STEP_MS;
+#if defined(APP_FSR)
+    uint8_t fsr_shown = fsr_contact_mask;
+    uint16_t fsr_tares_shown = fsr_tares;
+#endif
 #if TURN_WHILE_HOLDING
     bool held = false;          /* holding, and where the arm is is known */
     bool turn = false;          /* holding: the hand may not be at roll and pitch yet */
@@ -451,6 +514,10 @@ void track_run(void)
             last_report = now;
             packets = 0;
         }
+
+#if defined(APP_FSR)
+        report_fsr(&fsr_shown, &fsr_tares_shown);
+#endif
 
         if (status != shown && status != WAITING &&
             (shown == WAITING || now - shown_at >= STATUS_MS)) {

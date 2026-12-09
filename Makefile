@@ -151,13 +151,22 @@ ifeq ($(DEMO),rob)
 FSR ?= 0
 endif
 FSR ?= 1
-# A finger counts as in contact above FSR_CONTACT_COUNTS (ADC counts of 4095) and
-# released at FSR_RELEASE_COUNTS or below. The gap keeps the LEDs from flickering.
-# fsr_init() sets the contact threshold, replacing the 400 in design.modus.
-FSR_CONTACT_COUNTS ?= 250
-FSR_RELEASE_COUNTS ?= 150
+# At startup (and on user button 1) the board takes each FSR's resting reading,
+# with nothing touching. A finger then counts as in contact once its reading has
+# stayed more than FSR_CONTACT_MARGIN above its resting reading (ADC counts of
+# 4095) for FSR_HOLD_MS, and released once it has stayed at most
+# FSR_RELEASE_MARGIN above it for FSR_HOLD_MS. Resting readings are averaged
+# over FSR_TARE_MS. See context/fsr.md.
+FSR_CONTACT_MARGIN ?= 50
+FSR_RELEASE_MARGIN ?= 10
+FSR_HOLD_MS ?= 30
+FSR_TARE_MS ?= 500
+ifneq ($(origin FSR_CONTACT_COUNTS)$(origin FSR_RELEASE_COUNTS),undefinedundefined)
+$(error FSR_CONTACT_COUNTS and FSR_RELEASE_COUNTS are now FSR_CONTACT_MARGIN and FSR_RELEASE_MARGIN: counts above each FSR's resting reading)
+endif
 ifeq ($(FSR),1)
-DEFINES+=APP_FSR FSR_CONTACT_COUNTS=$(FSR_CONTACT_COUNTS) FSR_RELEASE_COUNTS=$(FSR_RELEASE_COUNTS)
+DEFINES+=APP_FSR FSR_CONTACT_MARGIN=$(FSR_CONTACT_MARGIN) FSR_RELEASE_MARGIN=$(FSR_RELEASE_MARGIN)
+DEFINES+=FSR_HOLD_MS=$(FSR_HOLD_MS) FSR_TARE_MS=$(FSR_TARE_MS)
 else ifneq ($(FSR),0)
 $(error FSR must be 0 or 1)
 endif

@@ -23,7 +23,7 @@
 void imu_init(void);
 
 /* Call often: reads the chip every HAND_IMU_PERIOD_MS, and handles a key typed in
-   the arm terminal (z, t, i). */
+   the arm terminal (z, i, and Enter, b, s while calibrating). */
 void imu_poll(uint32_t now_ms);
 
 /* The hand's angles now. False until the chip has given a reading. */

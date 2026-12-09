@@ -1,7 +1,7 @@
 /* The glove IMU's board-independent part (library/hand_imu.c), on a simulated
    LSM303 whose reading follows a simulated hand: finding the chip (late, or
-   after it drops out), the angles, calibrating a tilted chip with z alone and a
-   crooked one with z and t, and the printed calibration line read back. */
+   after it drops out), the angles, the four-pose calibration (z, then Enter at
+   each pose) and its refusals, and the printed calibration line read back. */
 
 #include "library/hand_imu.h"
 
@@ -116,6 +116,16 @@ static void run_ms(uint32_t ms)
     for (uint32_t end = now + ms; now < end; now++) { hand_imu_poll(now); }
 }
 
+/* Holds the hand in a pose and presses Enter (CR LF: the LF comes while the
+   pose is captured, and is ignored); the pose takes 0.3 s. */
+static void hold(double heading, double pitch, double roll)
+{
+    pose(heading, pitch, roll);
+    run_ms(200);
+    assert(hand_imu_key('\r') && hand_imu_key('\n'));
+    run_ms(400);
+}
+
 static void expect(double roll, double pitch, double within)
 {
     tilt_angles_t a;
@@ -146,33 +156,10 @@ int main(void)
     expect(30.0, 0.0, 0.5);
     assert(regs[0x20] == 0x57U && regs[0x23] == 0x88U);
 
-    /* Keys: t needs z first; others are not the IMU's. */
+    /* Keys: Enter, b and s are the board's until z; t and others never the IMU's. */
     clear();
-    assert(hand_imu_key('t') && printed("press z first") && !hand_imu_capturing());
-    assert(!hand_imu_key('c') && !hand_imu_key('u') && !hand_imu_key('\r'));
-
-    /* A chip mounted as the firmware expects (its +x label toward the wrist) but
-       tilted 12 degrees: z alone, palm down and level, calibrates it, and prints
-       the line to save. */
-    mat3 tilt12;
-    mounted(chip_in_hand);
-    turn(1, 12.0, tilt12);
-    multiply(chip_in_hand, tilt12, chip_in_hand);
-    pose(25.0, 0.0, 0.0);
-    run_ms(1500);
-    assert(hand_imu_angles(&a) && fabs(a.pitch_deg) > 10.0);
-    clear();
-    assert(hand_imu_key('z'));
-    run_ms(400);
-    assert(printed("IMU calibrated: roll and pitch read 0 with the palm down and level. SAVE IT:\n"
-                   "#define IMU_MOUNT { "));
-    assert(printed("also tilt the fingers up about 45 degrees and press t"));
-    const double flat_poses[][3] = { { 0, 30, 0 }, { 80, -20, 45 }, { -60, 10, -120 } };
-    for (unsigned i = 0; i < 3U; i++) {
-        pose(flat_poses[i][0], flat_poses[i][1], flat_poses[i][2]);
-        run_ms(1500);
-        expect(flat_poses[i][2], flat_poses[i][1], 1.0);
-    }
+    assert(!hand_imu_key('\r') && !hand_imu_key('b') && !hand_imu_key('s') && !hand_imu_key('t'));
+    assert(!hand_imu_key('c') && !hand_imu_key('u') && !hand_imu_calibrating() && out_len == 0U);
 
     /* The chip mounted crooked: wrong until calibrated. */
     mat3 t;
@@ -183,21 +170,24 @@ int main(void)
     run_ms(1500);
     assert(hand_imu_angles(&a) && (fabs(a.roll_deg) > 10.0 || fabs(a.pitch_deg) > 10.0));
 
-    /* z, palm down and level: reads 0 from then on. */
+    /* z: four poses, Enter at each, the hand pointed elsewhere each time, each
+       said as saved. Then the line to save, how the poses agree, where the
+       fingers point on the chip, and every pose reads right. */
     clear();
-    assert(hand_imu_key('Z') && hand_imu_capturing() && printed("hold still"));
-    run_ms(400);
-    assert(!hand_imu_capturing() && printed("IMU calibrated: roll and pitch read 0"));
-    expect(0.0, 0.0, 0.5);
-
-    /* t with the fingers up 45 degrees (pointed elsewhere now): calibrated, the
-       line to paste printed, and every pose reads right. */
-    clear();
-    pose(-30.0, 45.0, 0.0);
-    run_ms(1000);
-    assert(hand_imu_key('t'));
-    run_ms(400);
-    assert(printed("mounting calibrated (fingers tilted 45 degrees). SAVE IT:\n#define IMU_MOUNT { "));
+    assert(hand_imu_key('Z') && hand_imu_calibrating() && printed("Pose 1 of 4: palm down and level."));
+    hold(40.0, 0.0, 0.0);
+    assert(printed("Pose 1 saved.\nPose 2 of 4: fingers tilted up about 45 degrees"));
+    hold(-30.0, 45.0, 0.0);
+    assert(printed("Pose 2 saved: 45 degrees from level.\nPose 3 of 4: fingers tilted down"));
+    hold(10.0, -35.0, 0.0);
+    assert(printed("Pose 3 saved: 35 degrees from level.\nPose 4 of 4: fingers level, the hand turned"));
+    assert(hand_imu_calibrating());
+    hold(70.0, 0.0, 40.0);
+    assert(!hand_imu_calibrating());
+    assert(printed("IMU calibrated with 4 poses: roll and pitch read 0 with the palm down and level. SAVE IT:\n"
+                   "#define IMU_MOUNT { "));
+    assert(printed("Poses: fingers up 45, fingers down 35, thumb side up 40 degrees; they agree within 0 degrees.\n"));
+    assert(printed("The fingers point along the chip's") && printed("change TILT_FINGERS_X"));
     const double poses[][3] = { { 0, 20, -40 }, { 90, -30, 60 }, { -120, 50, 150 }, { 10, 0, -170 } };
     for (unsigned i = 0; i < 4U; i++) {
         pose(poses[i][0], poses[i][1], poses[i][2]);
@@ -238,43 +228,61 @@ int main(void)
     assert(!hand_imu_parse_mount("#define FLEX_CALIBRATION { 1, 0, 0, 0, 1, 0, 0, 0, 1 }", bad));
     assert(!hand_imu_parse_mount("#define IMU_MOUNT { 1, 0, 0, 0, 1, 0, 0, 0, 1 } extra", bad));
 
-    /* Too little tilt for t: refused, the mounting stays. (z alone takes the
-       fingers' direction from the chip's mounting, so this is a chip mounted
-       that way; a crooked one needs z and t together each time.) */
+    /* Refusals: each pose is checked as it is held, and the calibration stays at
+       that pose. */
     clear();
-    mounted(chip_in_hand);
-    pose(0.0, 0.0, 0.0);
-    run_ms(1000);
     assert(hand_imu_key('z'));
-    run_ms(400);
-    pose(0.0, 8.0, 0.0);
-    run_ms(1000);
-    assert(hand_imu_key('t'));
-    run_ms(400);
-    assert(printed("tilted only 8 degrees"));
-    pose(0.0, 20.0, -40.0);
-    run_ms(1500);
-    expect(-40.0, 20.0, 1.0);
+    hold(0.0, 0.0, 0.0);
+    hold(0.0, 8.0, 0.0);
+    assert(printed("IMU: only 8 degrees from level (at least 15); tilt further and press Enter\n"));
+    hold(0.0, 40.0, 0.0);
+    assert(printed("Pose 2 saved: 40 degrees from level."));
+    hold(0.0, 30.0, 0.0);                       /* up again */
+    assert(printed("IMU: that did not tilt the fingers the other way from pose 2"));
+    hold(0.0, -30.0, 0.0);
+    assert(printed("Pose 3 saved: 30 degrees from level."));
+    hold(0.0, 0.0, -40.0);                      /* the other side up */
+    assert(printed("IMU: that turned the other side up; turn the thumb side up and press Enter\n"));
+    hold(0.0, 30.0, 0.0);                       /* tilted, not turned */
+    assert(printed("IMU: that tilted the fingers more than it turned the hand (90 degrees off)"));
+    hold(0.0, 30.0, 40.0);                      /* tilted and turned */
+    assert(printed("IMU: the poses disagree by 28 degrees (pose 4 is furthest off;"));
+    assert(hand_imu_calibrating() && !printed("IMU calibrated"));
 
-    /* The hand moves during a capture: refused. */
+    /* b goes back a pose, and not before the first; the hand moving during a
+       capture is refused. */
     clear();
-    assert(hand_imu_key('z'));
+    assert(hand_imu_key('b') && printed("IMU: back to pose 3.\nPose 3 of 4"));
+    assert(hand_imu_key('B') && hand_imu_key('b') && hand_imu_key('b') && printed("IMU: back to pose 1.\nPose 1"));
+    clear();
+    assert(hand_imu_key('\r'));
     for (unsigned i = 0; i < 40U; i++) {
         pose(0.0, 0.0, (i & 1U) ? 15.0 : -15.0);
         run_ms(10);
     }
-    assert(printed("the hand moved") && !hand_imu_capturing());
+    assert(printed("the hand moved") && printed("press Enter again") && hand_imu_calibrating());
+
+    /* s stops: the mounting in use stays, and Enter is the board's again. */
+    clear();
+    assert(hand_imu_key('s') && printed("IMU calibration stopped; still using the mounting from a test.\n"));
+    assert(!hand_imu_calibrating() && !hand_imu_key('\r'));
+    pose(0.0, 20.0, -40.0);
+    run_ms(1500);
+    expect(-40.0, 20.0, 1.0);
 
     /* i shows the mounting and the angles. */
     clear();
     assert(hand_imu_key('i') && printed("IMU: LSM303AGR") && printed("IMU mounting { ") && printed("IMU: roll"));
     assert(!printed("#define IMU_MOUNT"));     /* not saved again by the glove terminal */
 
-    /* The chip stops answering: no angles, said once; found again later. */
+    /* The chip stops answering during a calibration: no angles, said once, the
+       calibration stopped; z says there is no chip; found again later. */
     clear();
+    assert(hand_imu_key('z') && hand_imu_calibrating());
     present = false;
     run_ms(100);
-    assert(!hand_imu_angles(&a) && printed("stopped answering"));
+    assert(!hand_imu_angles(&a) && printed("stopped answering") && printed("IMU calibration stopped.\n"));
+    assert(!hand_imu_calibrating() && hand_imu_key('z') && printed("no chip to calibrate") && !hand_imu_calibrating());
     present = true;
     run_ms(2100);
     assert(printed("found LSM303AGR"));
@@ -293,24 +301,35 @@ int main(void)
     run_ms(1500);
     expect(70.0, -25.0, 1.0);
 
-    /* A saved calibration with the fingers' direction backwards (z before
-       December 9, 2026, when the firmware expected the +x label toward the
-       fingers): tilting the fingers up reads down. z, palm down and level, fixes
-       it, since it takes the fingers' direction from the chip's mounting. */
+    /* The user's chip (+x label toward the wrist, tilted about 20 degrees) with
+       a saved calibration whose fingers' direction is backwards (z alone before
+       December 9, 2026 took the +x label as the fingers): tilting the fingers up
+       reads down. The four poses fix it, and say the fingers are along -x. */
     clear();
     const hand_imu_config_t backwards = { { bus_write, bus_read, 0 }, board_print, identity,
                                           "calibration/imu/2026-12-09_08-00-00.h", "SAVE IT:" };
-    mounted(chip_in_hand);
-    pose(10.0, 30.0, 0.0);
+    mat3 users;
+    turn(2, 180.0, chip_in_hand);
+    turn(0, 12.0, users);
+    multiply(chip_in_hand, users, chip_in_hand);
+    turn(1, -16.0, users);
+    multiply(chip_in_hand, users, chip_in_hand);
+    pose(10.0, 0.0, 0.0);
     hand_imu_init(&backwards, now);
     run_ms(1500);
-    assert(hand_imu_angles(&a) && a.pitch_deg < -25.0);
-    pose(10.0, 0.0, 0.0);
+    assert(hand_imu_angles(&a));
+    const float level_pitch = a.pitch_deg;
+    pose(10.0, 30.0, 0.0);
     run_ms(1500);
+    assert(hand_imu_angles(&a) && a.pitch_deg - level_pitch < -20.0);   /* up reads down */
     clear();
     assert(hand_imu_key('z'));
-    run_ms(400);
-    assert(printed("IMU calibrated: roll and pitch read 0") && printed("chip flat, its +x label toward the wrist"));
+    hold(10.0, 0.0, 0.0);
+    hold(10.0, 40.0, 0.0);
+    hold(10.0, -40.0, 0.0);
+    hold(10.0, 0.0, 45.0);
+    assert(printed("IMU calibrated with 4 poses") && printed("The fingers point along the chip's -x label ("));
+    assert(!printed("TILT_FINGERS_X"));        /* as the firmware assumes without a calibration */
     const double fixed_poses[][3] = { { 0, 30, 0 }, { 45, -20, 40 }, { -90, 15, -60 } };
     for (unsigned i = 0; i < 3U; i++) {
         pose(fixed_poses[i][0], fixed_poses[i][1], fixed_poses[i][2]);
@@ -324,8 +343,8 @@ int main(void)
            strcmp(text, "-12.34") == 0);
     assert(strcmp(hand_imu_fixed(text, sizeof(text), 7.0f, 0U), "7") == 0);
 
-    puts("PASS: glove IMU module (found late and after dropping out, angles, z alone for a tilted chip, z and t "
-         "for a crooked one, the printed line read back, refusals, built-in mounting, z fixing a backwards "
-         "saved calibration)");
+    puts("PASS: glove IMU module (found late and after dropping out, angles, the four-pose calibration for a "
+         "crooked chip, the printed line read back, refusals, b and s, built-in mounting, the user's chip fixed "
+         "from a backwards saved calibration)");
     return 0;
 }

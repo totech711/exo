@@ -10,6 +10,8 @@
 #include "finger_packet.h"
 #include "glove_adc.h"
 #include "glove_clock.h"
+#include "glove_flash.h"
+#include "glove_store.h"
 #include "glove_track.h"
 #include "xbee.h"
 #if defined(GLOVE_IMU)
@@ -53,6 +55,52 @@ static const char start_calibration[] = "none";
 #define GLOVE_START_WAIT_MS 1000U
 #endif
 static bool follow_pending;
+
+/* Keeps a calibration now in use in the glove's flash (glove_store.h): it is
+   used again after unplugging, and after flashing a firmware with the same
+   built-in calibration (built_in). */
+static void keep(glove_store_kind_t kind, const char *built_in, const float *values, unsigned count,
+                 const char *from)
+{
+    if (glove_store_full()) printf("Clearing the glove's calibration memory (a few seconds)...\n");
+    if (glove_store_put(kind, built_in, values, count, from))
+        printf("Kept on the glove: used after unplugging or flashing too, until a newer file is built in.\n");
+    else
+        printf("Could not keep it in the glove's flash: it is used until the glove restarts.\n");
+}
+
+#if defined(GLOVE_IMU)
+static void keep_imu(const float mount[9])
+{
+    keep(GLOVE_STORE_IMU, imu_start, mount, 9U, "calibrated on the glove");
+}
+#endif
+
+static void keep_fingers(const glove_state_t *s, const char *from)
+{
+    float v[GLOVE_FINGERS * 6U];
+    for (unsigned f = 0; f < GLOVE_FINGERS; f++) {
+        const flex_model_t *m = &s->model[f];
+        const float each[6] = { m->valid ? 1.0f : 0.0f, m->a, m->b, m->d, m->mid, m->half };
+        memcpy(&v[6U * f], each, sizeof(each));
+    }
+    keep(GLOVE_STORE_FINGERS, start_calibration, v, GLOVE_FINGERS * 6U, from);
+}
+
+/* The finger calibration stored on the glove, if any: into state. */
+static bool load_stored_fingers(glove_state_t *state, char *from, unsigned from_size)
+{
+    float v[GLOVE_FINGERS * 6U];
+    if (!glove_store_get(GLOVE_STORE_FINGERS, start_calibration, v, GLOVE_FINGERS * 6U, from, from_size))
+        return false;
+    flex_model_t model[GLOVE_FINGERS];
+    for (unsigned f = 0; f < GLOVE_FINGERS; f++) {
+        const float *m = &v[6U * f];
+        model[f] = (flex_model_t){ m[0] != 0.0f && m[5] > 0.0f, m[1], m[2], m[3], m[4], m[5] };
+    }
+    glove_set_calibration(state, model);
+    return true;
+}
 
 static const char *const finger_name[GLOVE_FINGERS] = { "thumb", "index", "middle", "ring", "pinky" };
 static const char *const finger_words[GLOVE_FINGERS] = {
@@ -308,6 +356,7 @@ static void handle_line(glove_state_t *state, const char *line, bool too_long)
         }
         hand_imu_set_mount(mount, "a calibration sent by the glove terminal");
         printf("\nIMU calibration loaded.\n");
+        keep(GLOVE_STORE_IMU, imu_start, mount, 9U, "loaded from the glove terminal");
         return;
     }
 #endif
@@ -325,6 +374,7 @@ static void handle_line(glove_state_t *state, const char *line, bool too_long)
         printf("Following: the hand copies your fingers. s = stop, c = calibrate again.\n");
     else
         printf("It has no calibrated finger: press c to calibrate.\n");
+    keep_fingers(state, "loaded from the glove terminal");
 }
 
 static void handle_keys(glove_state_t *state)
@@ -348,7 +398,7 @@ static void handle_keys(glove_state_t *state)
             continue;
         }
 #if defined(GLOVE_IMU)
-        if (hand_imu_key(key)) continue;    /* z, t, i */
+        if (hand_imu_key(key)) continue;    /* z, i; Enter, b, s while calibrating the IMU */
 #endif
         if (key != '#') follow_pending = false;    /* a line: handle_line decides */
         if (key == '#') {
@@ -391,11 +441,13 @@ static void handle_keys(glove_state_t *state)
             if (glove_accept_calibration(state)) {
                 printf("\nUsing the calibration with that pose as it is.\n");
                 print_done(state);
+                keep_fingers(state, "calibrated on the glove");
             }
         } else if (key == 'u' || key == 'U') {
             if (glove_calibrated(state) != 0U) {
                 glove_forget_calibration(state);
                 printf("\nCalibration dropped. Press c to calibrate.\n");
+                keep_fingers(state, "dropped with u");
             }
         } else if (key == 's' || key == 'S') {
             if (state->mode == GLOVE_CALIBRATING)
@@ -437,6 +489,7 @@ static void print_event(glove_event_t event, const glove_state_t *s)
         print_pose(s);
     } else if (event == GLOVE_EVENT_DONE) {
         print_done(s);
+        keep_fingers(s, "calibrated on the glove");
     } else if (event == GLOVE_EVENT_FAILED) {
         const unsigned one = single_finger(s);
         if (one < GLOVE_FINGERS) printf("Calibration failed: the %s could not be calibrated.\n", finger_words[one]);
@@ -456,7 +509,15 @@ void glove_run(void)
     NVIC_EnableIRQ(CYBSP_DEBUG_UART_RECEIVE_EVENT_IRQN);
 
     static glove_state_t state;     // static: too big for the stack
-    glove_init(&state);
+    glove_init(&state);             // the built-in calibration
+
+    /* A calibration kept on the glove since this built-in one was flashed
+       replaces it (glove_store.h). */
+    static glove_flash_t flash;
+    const char *no_store = glove_flash_open(&flash);
+    glove_store_init(no_store == 0 ? &flash : 0);
+    char fingers_kept[GLOVE_STORE_FROM];
+    const bool fingers_stored = load_stored_fingers(&state, fingers_kept, sizeof(fingers_kept));
 
     printf("\nGlove: 5 flex sensors (P14.0..P14.4: thumb, index, middle, ring, pinky), finger packets "
            "over XBee every %u ms\n", GLOVE_PERIOD_MS);
@@ -464,32 +525,55 @@ void glove_run(void)
     i2c_master_init(GLOVE_IMU_I2C_HZ);
     printf("IMU on SDA P0.5 and SCL P0.11: the hand's roll and pitch go to the arm board in the same packets\n");
 #ifdef IMU_MOUNT
-    static const float imu_mount[9] = IMU_MOUNT;
+    static float imu_values[9] = IMU_MOUNT;
+    const float *imu_mount = imu_values;
 #else
-    static const float *const imu_mount = 0;
+    static float imu_values[9];
+    const float *imu_mount = 0;
 #endif
+    static char imu_kept[GLOVE_STORE_FROM], imu_from[GLOVE_STORE_FROM + 24U];
+    const char *imu_mount_from = imu_start;
+    const bool imu_stored = glove_store_get(GLOVE_STORE_IMU, imu_start, imu_values, 9U, imu_kept, sizeof(imu_kept));
+    if (imu_stored) {
+        imu_mount = imu_values;
+        snprintf(imu_from, sizeof(imu_from), "stored on the glove (%s)", imu_kept);
+        imu_mount_from = imu_from;
+    }
     const hand_imu_config_t imu = {
-        { i2c_master_write, i2c_master_read, 0 }, imu_print, imu_mount, imu_start,
+        { i2c_master_write, i2c_master_read, 0 }, imu_print, imu_mount, imu_mount_from,
         "The glove terminal saves it as a new file in calibration/imu/; the glove starts with the most recent:"
     };
     hand_imu_init(&imu, glove_clock_ms());
+    hand_imu_on_calibrated(keep_imu);
 #endif
-    /* scripts/glove-terminal.py reads this line, and sends the newest saved
-       calibration if it is another */
-    printf("Built-in calibration: %s\n", start_calibration);
+    if (no_store != 0) printf("Calibrations are not kept on the glove: %s.\n", no_store);
+    /* scripts/glove-terminal.py reads the "Built-in" lines, and sends the newest
+       saved calibration if it is another. It sends nothing for a stored one: that
+       is the newest the glove had (calibrated or loaded since this was flashed). */
+    if (fingers_stored)
+        printf("Calibration stored on the glove: %s (built in: %s)\n", fingers_kept, start_calibration);
+    else
+        printf("Built-in calibration: %s\n", start_calibration);
 #if defined(GLOVE_IMU)
-    printf("Built-in IMU calibration: %s\n", imu_start);     /* the same, for calibration/imu/ */
+    if (imu_stored)     /* the same, for calibration/imu/ */
+        printf("IMU calibration stored on the glove: %s (built in: %s)\n", imu_kept, imu_start);
+    else
+        printf("Built-in IMU calibration: %s\n", imu_start);
 #endif
     uint32_t follow_at = glove_clock_ms() + GLOVE_START_WAIT_MS;
     if (glove_calibrated(&state) != 0U) {
         /* Calibrated at startup: follow after a moment, without Enter */
         follow_pending = true;
-        printf("Calibration %s (", start_calibration);
+        printf("Calibration %s (", fingers_stored ? "stored on the glove" : start_calibration);
         print_fingers(glove_calibrated(&state));
-        printf("): following in %u s, unless the glove terminal sends a newer saved calibration first. "
+        printf("): following in %u s%s. "
                "s = stop, Enter = follow now, c = calibrate again, 1-5 = calibrate one finger (1 thumb .. "
-               "5 pinky), u = drop the calibration\n\n", (unsigned)((GLOVE_START_WAIT_MS + 999U) / 1000U));
+               "5 pinky), u = drop the calibration\n\n", (unsigned)((GLOVE_START_WAIT_MS + 999U) / 1000U),
+               fingers_stored ? "" : ", unless the glove terminal sends a newer saved calibration first");
     } else {
+        if (fingers_stored)
+            printf("Not calibrated: the calibration stored on the glove (%s) has no calibrated finger.", fingers_kept);
+        else
 #if defined(FLEX_CALIBRATION) || defined(FLEX_CALIBRATION_FILE)
         printf("Not calibrated: %s has no calibrated finger.", start_calibration);
 #else
@@ -558,6 +642,9 @@ void glove_run(void)
 
         if ((int32_t)(now - next_status) >= 0) {
             next_status = now + STATUS_PERIOD_MS;
+#if defined(GLOVE_IMU)
+            if (!hand_imu_calibrating())    /* keeps its instructions in view */
+#endif
             print_status(&state, reading, adc_errors, at_zero, at_full);
             adc_errors = 0;
             at_zero = at_full = 0;

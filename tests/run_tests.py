@@ -222,7 +222,8 @@ with tempfile.TemporaryDirectory(prefix="exo-servo-test-") as directory:
 
     executable = Path(directory) / "test_track"
     # ORIENT=glove also with the arm's roll reversed (IMU_ROLL_SIGN=-1).
-    for orient in [[], ["-DAPP_ORIENT_GLOVE"], ["-DAPP_ORIENT_GLOVE", "-DIMU_ROLL_SIGN=-1"]]:
+    for orient in [[], ["-DAPP_ORIENT_GLOVE"], ["-DAPP_ORIENT_GLOVE", "-DIMU_ROLL_SIGN=-1"],
+                   ["-DAPP_FSR"], ["-DAPP_FSR", "-DAPP_ORIENT_GLOVE"]]:
         subprocess.run(compiler + [
             "-std=c99", "-Wall", "-Wextra", "-Werror",
             "-I", str(root / "tests/stubs"), "-I", str(root), "-DAPP_TRACK", *orient,
@@ -283,12 +284,15 @@ with tempfile.TemporaryDirectory(prefix="exo-servo-test-") as directory:
         "-I", str(root / "tests/stubs/fsr"), "-I", str(root / "modules"),
         str(root / "modules/fsr.c"), str(root / "tests/test_fsr.c"), "-o", str(executable),
     ]
-    for settings in [[], ["-DFSR_RELEASE_COUNTS=200"], ["-DFSR_CONTACT_COUNTS=400", "-DFSR_RELEASE_COUNTS=300"]]:
+    for settings in [[], ["-DFSR_CONTACT_MARGIN=250", "-DFSR_RELEASE_MARGIN=100"],
+                     ["-DFSR_HOLD_MS=5", "-DFSR_TARE_MS=100"]]:
         subprocess.run(fsr_build + settings, check=True)
         subprocess.run([str(executable)], check=True)
-    # A release threshold at or above the contact threshold must not build.
-    refused = subprocess.run(fsr_build + ["-DFSR_RELEASE_COUNTS=250"], capture_output=True, text=True)
-    assert refused.returncode != 0 and "FSR_RELEASE_COUNTS must be below FSR_CONTACT_COUNTS" in refused.stderr, refused.stderr
+    # A release margin at or above the contact margin, or the old threshold names, must not build.
+    for settings, message in [(["-DFSR_RELEASE_MARGIN=500"], "FSR_RELEASE_MARGIN must be from 0 to below FSR_CONTACT_MARGIN"),
+                              (["-DFSR_CONTACT_COUNTS=400"], "FSR_CONTACT_COUNTS and FSR_RELEASE_COUNTS are now")]:
+        refused = subprocess.run(fsr_build + settings, capture_output=True, text=True)
+        assert refused.returncode != 0 and message in refused.stderr, refused.stderr
 
     subprocess.run(["python3", "-m", "unittest", "-q", str(root / "tests/test_camera_terminal.py")], check=True)
 
@@ -311,9 +315,17 @@ with tempfile.TemporaryDirectory(prefix="exo-servo-test-") as directory:
         subprocess.run([str(executable)], check=True)
 
     glove_sources = [str(root / "flexsensor/source/glove_track.c"), str(root / "flexsensor/source/flex_fit.c"),
-                     str(root / "library/finger_packet.c")]
+                     str(root / "library/finger_packet.c"), str(root / "flexsensor/source/glove_store.c")]
     glove_includes = ["-DAPP_GLOVE", "-I", str(root / "tests/stubs"), "-I", str(root / "flexsensor/include"),
                       "-I", str(root / "library"), "-I", str(root)]
+    executable = Path(directory) / "test_glove_store"
+    subprocess.run(compiler + [
+        "-std=c99", "-Wall", "-Wextra", "-Werror", "-I", str(root / "flexsensor/include"),
+        str(root / "flexsensor/source/glove_store.c"), str(root / "tests/test_glove_store.c"),
+        "-o", str(executable),
+    ], check=True)
+    subprocess.run([str(executable)], check=True)
+
     executable = Path(directory) / "test_glove"
     saved = "{ { 1, 0.5, -0.45, 0.1, 2000, 400 }, { 0, 0, 0, 0, 0, 0 }, { 1, 1, 2, 0.3, 1800, 350.5 }, " \
             "{ 1, 0, 0, 0, 0, 0 }, { 1, 0.4, -0.5, 0, 2500, 300 } }"

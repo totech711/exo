@@ -5,7 +5,7 @@
   python3 scripts/glove-terminal.py --port /dev/cu.usbmodem0005912152901
 
 Use it instead of screen for the glove board (115200 baud). What you type goes
-to the board (Enter, c, 1-5, b, a, s, u, and the IMU's z, t, i), except l.
+to the board (Enter, c, 1-5, b, a, s, u, and the IMU's z and i), except l.
 Ctrl+C or Ctrl+] quits.
 
 Saving: whenever the board prints its "#define FLEX_CALIBRATION { ... }" line
@@ -20,6 +20,12 @@ been saved since that build, this terminal sends it then, so every restart uses
 the most recent calibration without F5 (--no-auto-load turns that off). If the
 terminal was not running when the board started, press l. To go back to an
 older calibration, delete (or move away) the newer files.
+
+Kept on the glove: the board also keeps each calibration it starts using during
+a run (made there, or sent from here) in its own flash, and starts with it,
+without the laptop, until a firmware built with another file is flashed. It
+then prints "Calibration stored on the glove: ..." instead of "Built-in
+calibration: ...", and this terminal sends nothing.
 
 Loading: press l, then type a file's name (or its number in the list) and Enter.
 The terminal sends that calibration to the board, which uses it and follows.

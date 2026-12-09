@@ -46,17 +46,22 @@
 #ifndef TILT_ROLL_MAX_PITCH_DEG
 #define TILT_ROLL_MAX_PITCH_DEG 70.0f
 #endif
-/* The second calibration pose must tilt the fingers at least this far. */
+/* Each tilted calibration pose must be at least this far from level. */
 #ifndef TILT_MIN_TILT_DEG
 #define TILT_MIN_TILT_DEG 15.0f
 #endif
+/* The fingers' direction from each tilted pose must be within this of their
+   average, or the poses disagree (the hand turned while tilting, say). */
+#ifndef TILT_FIT_MAX_DEG
+#define TILT_FIT_MAX_DEG 25.0f
+#endif
 
-/* How the chip is mounted: flat on the back of the hand, top facing out, the
-   fingers along (TILT_FINGERS_X, TILT_FINGERS_Y) in its printed axes. Since
-   December 9, 2026 its +x label points toward the wrist and +y to the user's
-   right, so the fingers are along -x. The default mounting, and z (palm down and
-   level) takes the fingers' direction from it; t is for a chip mounted another
-   way. */
+/* How the chip is mounted when there is no calibration: flat on the back of the
+   hand, top facing out, the fingers along (TILT_FINGERS_X, TILT_FINGERS_Y) in its
+   printed axes. Since December 9, 2026 its +x label points toward the wrist and
+   +y to the user's right, so the fingers are along -x. The calibration
+   (tilt_mount_fit) finds the mounting from the poses instead, whatever the
+   labels say. */
 #ifndef TILT_FINGERS_X
 #define TILT_FINGERS_X (-1.0f)
 #endif
@@ -74,16 +79,40 @@ typedef struct { float axis[3][3]; } tilt_mount_t;
 /* The chip mounted as TILT_FINGERS_X and TILT_FINGERS_Y say, exactly flat. */
 void tilt_mount_default(tilt_mount_t *mount);
 
-/* From palm down and level (up_level: the reading then), keeping the fingers'
-   direction of base. False if base's fingers point nearly straight up in that
-   reading. */
-bool tilt_mount_from_level(const float up_level[3], const tilt_mount_t *base, tilt_mount_t *mount);
+/* The calibration poses, in the order they are held. Gravity is the same 1 g in
+   every pose, so once the chip's axes are known the angles are exact: the poses
+   only show which way the hand's axes point, and any tilt of at least
+   TILT_MIN_TILT_DEG does (about 45 degrees is best). */
+typedef enum {
+    TILT_POSE_LEVEL,            /* palm down and level: roll and pitch read 0 here */
+    TILT_POSE_FINGERS_UP,       /* fingers tilted up, the hand not turned */
+    TILT_POSE_FINGERS_DOWN,     /* fingers tilted down */
+    TILT_POSE_LEFT_UP,          /* the hand turned, its left side (a right hand's thumb) up, fingers level */
+    TILT_POSES
+} tilt_pose_t;
 
-/* From palm down and level, then fingers tilted up (up_tilted). Fills tilt_deg
-   with how far the fingers tilted. False if under TILT_MIN_TILT_DEG or a reading
-   is zero. */
-bool tilt_mount_from_poses(const float up_level[3], const float up_tilted[3], tilt_mount_t *mount,
-                           float *tilt_deg);
+typedef enum {
+    TILT_FIT_OK,
+    TILT_FIT_NO_READING,        /* a reading is zero */
+    TILT_FIT_TOO_LITTLE,        /* the pose is under TILT_MIN_TILT_DEG from level */
+    TILT_FIT_WRONG_WAY,         /* the pose went over 45 degrees from the way it should */
+    TILT_FIT_DISAGREE           /* the poses' directions of the fingers differ by over TILT_FIT_MAX_DEG */
+} tilt_fit_result_t;
+
+typedef struct {
+    tilt_fit_result_t result;
+    tilt_pose_t pose;           /* the pose at fault; for TILT_FIT_DISAGREE the one furthest off */
+    float tilt_deg[TILT_POSES]; /* each pose's angle from level, as far as checked */
+    float off_deg;              /* the pose at fault: how far from the way it should go. When good: the
+                                   largest angle of any pose's direction of the fingers from the result */
+} tilt_fit_t;
+
+/* The mounting from the readings ("up" in the chip's axes) at the poses: level
+   sets 0, fingers up and down give the fingers' direction, the turn gives the
+   hand's left, averaged. Checks the poses up to `through`, so each can be
+   checked as soon as it is held; only when through is TILT_POSE_LEFT_UP and all
+   are good does it set mount. False (fit->result says why) if one is not. */
+bool tilt_mount_fit(const float up[TILT_POSES][3], tilt_pose_t through, tilt_mount_t *mount, tilt_fit_t *fit);
 
 /* Smoothed direction of up in the chip's axes. */
 typedef struct {

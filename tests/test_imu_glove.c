@@ -152,7 +152,7 @@ int main(void)
     run(list, sizeof(list) / sizeof(list[0]), 9000);
     size_t n;
     assert(home_done && strstr(output, "received over XBee from the glove board. No cameras."));
-    assert(strstr(output, "Calibrate the IMU in the glove terminal (z with the hand flat, palm down)"));
+    assert(strstr(output, "Calibrate the IMU in the glove terminal (z, then Enter at each of 4 poses)"));
     const step_t *s = last_step(100, 2000, &n);
     assert(n >= 5U && s->roll == ARM_ROLL(30.0f) && s->pitch == -15.0f);
     last_step(2000, 3500, &n);

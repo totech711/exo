@@ -30,6 +30,13 @@ XMC_USIC_CH_t test_terminal_uart;
 #define GLOVE_END ""
 #define HOLDING "holding"
 #endif
+/* FSR=1 ends each status line with the FSRs, as fsr_reset() leaves them. */
+#if defined(APP_FSR)
+#include "modules/fsr.h"
+#define FSR_END " | FSR 20 400 4095 (rest 20 400 4095), touching none, not used: 3"
+#else
+#define FSR_END ""
+#endif
 #define HOME TRACK_HOME_X_MM, TRACK_HOME_Y_MM, TRACK_HOME_Z_MM
 #define STEP 50U
 #define OVERLAP 40U
@@ -113,10 +120,59 @@ bool xbee_get_glove(finger_packet_t *packet)
     return got;
 }
 
+#if defined(APP_FSR)
+/* What fsr.c's 1 ms interrupt keeps up to date, changed on a schedule. */
+volatile fsr_state_t fsr_state;
+volatile uint8_t fsr_contact_count, fsr_contact_mask, fsr_used_mask;
+volatile uint16_t fsr_rest[FSR_NUM], fsr_reading[FSR_NUM], fsr_tares;
+volatile bool fsr_taring;
+
+typedef struct {
+    uint32_t t;
+    uint8_t mask, used;
+    uint16_t reading[FSR_NUM], rest[FSR_NUM];
+    bool taring;
+    uint16_t tares;
+} fsr_event_t;
+static const fsr_event_t *fsr_events;
+static size_t fsr_event_count, next_fsr;
+
+/* As after startup: FSR 2 preloaded to 400, FSR 3 not used. */
+static void fsr_reset(void)
+{
+    static const uint16_t rest[FSR_NUM] = { 20, 400, 4095 };
+    for (unsigned ch = 0; ch < FSR_NUM; ++ch) { fsr_rest[ch] = fsr_reading[ch] = rest[ch]; }
+    fsr_contact_mask = 0;
+    fsr_used_mask = 3;
+    fsr_tares = 1;
+    fsr_taring = false;
+    fsr_events = NULL;
+    fsr_event_count = next_fsr = 0;
+}
+
+static void fsr_apply(void)
+{
+    while (next_fsr < fsr_event_count && fsr_events[next_fsr].t <= now) {
+        const fsr_event_t *e = &fsr_events[next_fsr++];
+        fsr_contact_mask = e->mask;
+        fsr_used_mask = e->used;
+        for (unsigned ch = 0; ch < FSR_NUM; ++ch) {
+            fsr_reading[ch] = e->reading[ch];
+            fsr_rest[ch] = e->rest[ch];
+        }
+        fsr_taring = e->taring;
+        fsr_tares = e->tares;
+    }
+}
+#endif
+
 /* Called once per loop: one millisecond passes. */
 bool xbee_get_position(track_position_t *position)
 {
     if (++now >= end) { longjmp(finished, 1); }
+#if defined(APP_FSR)
+    fsr_apply();
+#endif
     receive();
     if (!mailbox_full) { return false; }
     *position = mailbox;
@@ -217,6 +273,13 @@ static void run(const event_t *list, size_t count, uint32_t until)
     output[0] = '\0';
     memset(arm, 0, sizeof(arm));
     memset(arm_turn, 0, sizeof(arm_turn));
+#if defined(APP_FSR)
+    const fsr_event_t *scheduled = fsr_events;
+    const size_t scheduled_count = fsr_event_count;
+    fsr_reset();
+    fsr_events = scheduled;
+    fsr_event_count = scheduled_count;
+#endif
     if (setjmp(finished) == 0) { track_run(); }
 
     /* In every test: steps are at least STEP ms apart. */
@@ -267,7 +330,7 @@ static void test_link_and_status(void)
     assert(strstr(output, "0 bytes received (check XBee power, wiring and pairing)"));
     assert(strstr(output, "300 bytes received but none valid (check baud and source), last: 00 F8 A5\r\n"));
     assert(strstr(output, "camera board packets received\r\n"
-                          "not following; " HOLDING " (camera A: ball, camera B: no ball)" GLOVE_END "\r\n"));
+                          "not following; " HOLDING " (camera A: ball, camera B: no ball)" GLOVE_END FSR_END "\r\n"));
     assert(strstr(output, "target outside the tracking range; " HOLDING));
     assert(count_text("following the ball") == 0U);
 }
@@ -525,9 +588,9 @@ static void test_glove_orientation(void)
     snprintf(text, sizeof(text), ", roll %d pitch 20, ", (int)ARM_ROLL(-45));
     assert(strstr(output, text));
     /* The status lines show what the glove sends, before IMU_ROLL_SIGN. Every status line ends with what the glove sends. */
-    assert(strstr(output, "following the ball | no glove packets\r\n"));
-    assert(strstr(output, " packets/s | glove roll 30 pitch -15\r\n"));
-    assert(strstr(output, " packets/s | glove roll -- pitch 20\r\n"));
+    assert(strstr(output, "following the ball | no glove packets" FSR_END "\r\n"));
+    assert(strstr(output, " packets/s | glove roll 30 pitch -15" FSR_END "\r\n"));
+    assert(strstr(output, " packets/s | glove roll -- pitch 20" FSR_END "\r\n"));
 
     /* Glove packets but no camera packets: the warning says which is missing. */
     const event_t none[] = { { 20000, VALID, HOME } };
@@ -549,7 +612,7 @@ static void test_glove_orientation(void)
     RUN(unseen, 2000);
     gloves = NULL;
     glove_count = 0;
-    assert(strstr(output, "not following; " HOLDING " (camera A: ball, camera B: no ball) | glove: no IMU reading\r\n"));
+    assert(strstr(output, "not following; " HOLDING " (camera A: ball, camera B: no ball) | glove: no IMU reading" FSR_END "\r\n"));
 
     /* No glove at all: said once, after 3 s. */
     const event_t camera_only[] = { { 10, VALID, HOME } };
@@ -608,7 +671,7 @@ static void test_turn_while_holding(void)
     assert(steps(8000, 9500, &last) > 0U && last->y == 80 && arm[1] == 80);
     assert(arm_turn[0] == (int)ARM_ROLL(30) && arm_turn[1] == -15);
     assert(strstr(output, "While the arm holds its position, the hand still turns and tilts\r\n"));
-    assert(strstr(output, "not following; holding the position (camera A: ball, camera B: ball) | glove roll 0 pitch 0\r\n"));
+    assert(strstr(output, "not following; holding the position (camera A: ball, camera B: ball) | glove roll 0 pitch 0" FSR_END "\r\n"));
     char report[64];
     snprintf(report, sizeof(report), "holding at %d %d %d mm, roll %d pitch -15, hand there, ", TRACK_HOME_X_MM,
              held, TRACK_HOME_Z_MM, (int)ARM_ROLL(30));
@@ -727,6 +790,43 @@ static void test_sweep(void)
     assert(strstr(output, "Arm sweep test") && strstr(output, "40 ms overlap") && strstr(output, "Sweep done"));
 }
 
+#if defined(APP_FSR)
+/* A line when an FSR starts or stops touching, none while button 1 takes the
+   resting readings, one when it has, and the FSRs at the end of each status
+   line as they are then. */
+static void test_fsr_lines(void)
+{
+    static const fsr_event_t fsr_list[] = {
+        { 1000, 1, 3, { 812, 400, 4095 }, { 20, 400, 4095 }, false, 1 },
+        { 2000, 0, 3, { 200, 400, 4095 }, { 20, 400, 4095 }, false, 1 },
+        { 2500, 2, 3, { 200, 950, 4095 }, { 20, 400, 4095 }, false, 1 },
+        { 3000, 0, 3, { 900, 900, 900 }, { 20, 400, 4095 }, true, 1 },      /* button 1 pressed: contact cleared */
+        { 3500, 0, 7, { 100, 50, 30 }, { 100, 50, 30 }, false, 2 },
+        { 4000, 7, 7, { 700, 600, 500 }, { 100, 50, 30 }, false, 2 },
+    };
+    const event_t list[] = {
+        { 500, TRACK_POS_CAM_A, HOME },      /* not following: a status line */
+        { 4500, TRACK_POS_CAM_B, HOME },
+    };
+    fsr_events = fsr_list;
+    fsr_event_count = sizeof(fsr_list) / sizeof(fsr_list[0]);
+    RUN(list, 5000);
+    assert(strstr(output, "FSR 1 touching: reads 812, rest 20\r\n"));
+    assert(strstr(output, "FSR 1 released: reads 200, rest 20\r\n"));
+    assert(strstr(output, "FSR 2 touching: reads 950, rest 400\r\n"));
+    assert(count_text("FSR 1 released") == 1U && count_text("FSR 2 released") == 0U);
+    assert(count_text("FSR 2 ") == 2U && count_text("FSR 3 ") == 1U);
+    assert(strstr(output, "FSRs at rest again (button 1): 100 50 30\r\n"));
+    assert(strstr(output, "FSR 1 touching: reads 700, rest 100\r\nFSR 2 touching: reads 600, rest 50\r\n"
+                          "FSR 3 touching: reads 500, rest 30\r\n"));
+    assert(strstr(output, "(camera A: ball, camera B: no ball)" GLOVE_END FSR_END "\r\n"));
+    assert(strstr(output, "(camera A: no ball, camera B: ball)" GLOVE_END
+                          " | FSR 700 600 500 (rest 100 50 30), touching 1 2 3\r\n"));
+    fsr_events = NULL;
+    fsr_event_count = 0;
+}
+#endif
+
 int main(void)
 {
     test_link_and_status();
@@ -735,6 +835,9 @@ int main(void)
     test_hold();
     test_rejected_step();
     test_status_repeats();
+#if defined(APP_FSR)
+    test_fsr_lines();
+#endif
 #if defined(APP_ORIENT_GLOVE)
     test_glove_orientation();
     test_turn_while_holding();
@@ -747,6 +850,10 @@ int main(void)
     printf("PASS: arm takes short steps to the newest target, reverses, holds when not valid, "
            "out of range, rejected or after %u ms without packets, reports link problems, repeats its "
            "status after 5 s of silence, follows roll and pitch; sweep test\n", HOLD);
+#endif
+#if defined(APP_FSR)
+    printf("PASS: with FSR=1, a line when an FSR starts or stops touching or button 1 takes resting "
+           "readings, and the FSRs at the end of each status line\n");
 #endif
     return 0;
 }

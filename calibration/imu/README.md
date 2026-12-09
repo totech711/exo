@@ -1,9 +1,11 @@
 # Glove IMU calibrations
 
 One file per IMU calibration of the glove, saved by `scripts/glove-terminal.py`.
-Each holds the `#define IMU_MOUNT { … }` line the glove board prints after **z**
-(palm down and level) or **t** (fingers tilted up, for a turned chip): how the
-LSM303 sits on the hand. See [glove IMU](../../context/imu.md#calibrate-the-mounting-keys-in-the-glove-terminal).
+Each holds the `#define IMU_MOUNT { … }` line the glove board prints after the
+four-pose calibration (**z**, then Enter at each pose): how the LSM303 sits on
+the hand. The two files from the morning of December 9, 2026 came from z alone
+(palm flat), which took the fingers' direction from the chip's printed labels
+rather than measuring it; calibrate again. See [glove IMU](../../context/imu.md#calibrate-the-mounting-keys-in-the-glove-terminal).
 
 They are kept like the finger calibrations in `calibration/glove/`:
 

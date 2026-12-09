@@ -14,15 +14,24 @@ static bool found;              /* chip answered at the last look */
 static tilt_filter_t filter;
 static tilt_mount_t mount;
 static const char *mount_from;
-static float level_up[3];       /* palm down and level, from z */
-static bool level_saved;
 static float last_reading[3];
 static uint32_t last_read, last_look;
 static unsigned failures;
 
-static char capturing;          /* 0, or the key whose pose is being captured */
+static void (*on_calibrated)(const float mount[9]);
+static int pose = -1;           /* the calibration pose being held (tilt_pose_t), or -1: not calibrating */
+static float pose_up[TILT_POSES][3];
+static bool capturing;          /* averaging the readings of that pose */
 static unsigned captured;
 static float capture[HAND_IMU_CAPTURE_READS][3];
+
+static const char *const pose_text[TILT_POSES] = {
+    "palm down and level",
+    "fingers tilted up about 45 degrees (bend the wrist up, without turning the hand)",
+    "fingers tilted down about 45 degrees (bend the wrist down, without turning the hand)",
+    ("fingers level, the hand turned about 45 degrees so the thumb side goes up (for a right hand: the left "
+     "side, clockwise as you look along your forearm)"),
+};
 
 #define print config.print
 
@@ -68,8 +77,8 @@ static void say_found(void)
 void hand_imu_init(const hand_imu_config_t *settings, uint32_t now_ms)
 {
     config = *settings;
-    capturing = 0;
-    level_saved = false;
+    capturing = false;
+    pose = -1;
     if (config.mount) {
         for (unsigned i = 0; i < 9U; i++) { mount.axis[i / 3U][i % 3U] = config.mount[i]; }
         mount_from = config.mount_from;
@@ -81,8 +90,7 @@ void hand_imu_init(const hand_imu_config_t *settings, uint32_t now_ms)
     else { print("IMU: no LSM303 found; check the wiring and 3.3 V. Looking again every %u s\n",
                  HAND_IMU_RETRY_MS / 1000U); }
     print("IMU mounting: %s\n", mount_from);
-    print("IMU keys: z = calibrate with the palm down and level; then t = fingers tilted up about 45 degrees,\n"
-          "only if the chip is not mounted as: " TILT_MOUNT_TEXT "; i = show the IMU\n");
+    print("IMU keys: z = calibrate (%u poses, Enter at each); i = show the IMU\n", (unsigned)TILT_POSES);
     last_look = last_read = now_ms;
 }
 
@@ -108,50 +116,107 @@ static void capture_average(float average[3], float *worst)
     }
 }
 
+static void prompt(void)
+{
+    print("Pose %d of %u: %s. Hold still and press Enter.\n", pose + 1, (unsigned)TILT_POSES, pose_text[pose]);
+}
+
+/* The chip axis label nearest to v (unit, chip axes), and the angle from it. */
+static const char *nearest_label(const float v[3], float *off_deg)
+{
+    static const char *const labels[3][2] = { { "+x", "-x" }, { "+y", "-y" }, { "+z", "-z" } };
+    unsigned best = 0;
+    for (unsigned k = 1; k < 3U; k++) {
+        if (fabsf(v[k]) > fabsf(v[best])) { best = k; }
+    }
+    const float c = fabsf(v[best]) > 1.0f ? 1.0f : fabsf(v[best]);
+    *off_deg = acosf(c) * DEG_PER_RAD;
+    return labels[best][v[best] < 0.0f ? 1 : 0];
+}
+
+static void calibrated(const tilt_fit_t *fit)
+{
+    char t[4][16];
+    mount_from = "z (the poses)";
+    print("IMU calibrated with %u poses: roll and pitch read 0 with the palm down and level. %s\n",
+          (unsigned)TILT_POSES, config.save_text);
+    print_mount(true);
+    print("Poses: fingers up %s, fingers down %s, thumb side up %s degrees; they agree within %s degrees.\n",
+          hand_imu_fixed(t[0], sizeof(t[0]), fit->tilt_deg[TILT_POSE_FINGERS_UP], 0U),
+          hand_imu_fixed(t[1], sizeof(t[1]), fit->tilt_deg[TILT_POSE_FINGERS_DOWN], 0U),
+          hand_imu_fixed(t[2], sizeof(t[2]), fit->tilt_deg[TILT_POSE_LEFT_UP], 0U),
+          hand_imu_fixed(t[3], sizeof(t[3]), fit->off_deg, 0U));
+    float off;
+    const char *label = nearest_label(mount.axis[0], &off);
+    print("The fingers point along the chip's %s label (%s degrees off it).\n", label,
+          hand_imu_fixed(t[0], sizeof(t[0]), off, 0U));
+    if (on_calibrated) {
+        float m[9];
+        for (unsigned i = 0; i < 9U; i++) { m[i] = mount.axis[i / 3U][i % 3U]; }
+        on_calibrated(m);
+    }
+    tilt_mount_t assumed;
+    tilt_mount_default(&assumed);
+    const float *a = assumed.axis[0], *x = mount.axis[0];
+    if (a[0] * x[0] + a[1] * x[1] + a[2] * x[2] < 0.7f) {
+        print("(Without a calibration the glove assumes: " TILT_MOUNT_TEXT ". That is not how this chip "
+              "sits: change TILT_FINGERS_X and TILT_FINGERS_Y in library/hand_tilt.h.)\n");
+    }
+}
+
 static void finish_capture(void)
 {
     float up[3], worst;
     capture_average(up, &worst);
-    const char key = capturing;
-    capturing = 0;
-    char t[16];
+    capturing = false;
+    char t[2][16];
     if (worst > HAND_IMU_CAPTURE_DEG) {
-        print("IMU: the hand moved (%s degrees); hold it still and press %c again\n",
-              hand_imu_fixed(t, sizeof(t), worst, 0U), key);
+        print("IMU: the hand moved (%s degrees); hold it still and press Enter again\n",
+              hand_imu_fixed(t[0], sizeof(t[0]), worst, 0U));
         return;
     }
-    if (key == 'z') {
-        for (unsigned k = 0; k < 3U; k++) { level_up[k] = up[k]; }
-        level_saved = true;
-        /* The fingers' direction comes from how the chip is mounted, not from
-           the mounting in use, which may be an older calibration. */
-        tilt_mount_t mounted, level;
-        tilt_mount_default(&mounted);
-        if (tilt_mount_from_level(up, &mounted, &level)) {
-            mount = level;
-            mount_from = "z (level, " TILT_MOUNT_TEXT ")";
-            print("IMU calibrated: roll and pitch read 0 with the palm down and level. %s\n", config.save_text);
-            print_mount(true);
-            print("(If the chip is not mounted as: " TILT_MOUNT_TEXT ", also tilt the fingers up about "
-                  "45 degrees and press t.)\n");
-        } else {
-            print("IMU: level saved, but the chip's mounting (" TILT_MOUNT_TEXT ") puts the fingers nearly "
-                  "straight up in it; press t to set their direction\n");
+    for (unsigned k = 0; k < 3U; k++) { pose_up[pose][k] = up[k]; }
+    tilt_mount_t fitted;
+    tilt_fit_t fit;
+    if (tilt_mount_fit((const float (*)[3])pose_up, (tilt_pose_t)pose, &fitted, &fit)) {
+        if (pose == TILT_POSE_LEFT_UP) {
+            mount = fitted;
+            pose = -1;
+            calibrated(&fit);
+            return;
         }
+        if (pose == TILT_POSE_LEVEL) { print("Pose 1 saved.\n"); }
+        else { print("Pose %d saved: %s degrees from level.\n", pose + 1,
+                     hand_imu_fixed(t[0], sizeof(t[0]), fit.tilt_deg[pose], 0U)); }
+        pose++;
+        prompt();
         return;
     }
-    float tilt;
-    tilt_mount_t both;
-    if (!tilt_mount_from_poses(level_up, up, &both, &tilt)) {
-        print("IMU: the fingers tilted only %s degrees from level (at least %u); tilt them further and "
-              "press t\n", hand_imu_fixed(t, sizeof(t), tilt, 0U), (unsigned)TILT_MIN_TILT_DEG);
-        return;
+    hand_imu_fixed(t[0], sizeof(t[0]), fit.off_deg, 0U);
+    switch (fit.result) {
+    case TILT_FIT_TOO_LITTLE:
+        print("IMU: only %s degrees from level (at least %u); tilt further and press Enter\n",
+              hand_imu_fixed(t[1], sizeof(t[1]), fit.tilt_deg[pose], 0U), (unsigned)TILT_MIN_TILT_DEG);
+        break;
+    case TILT_FIT_WRONG_WAY:
+        if (pose == TILT_POSE_FINGERS_DOWN) {
+            print("IMU: that did not tilt the fingers the other way from pose 2 (%s degrees off); point them "
+                  "down and press Enter, or b to redo pose 2\n", t[0]);
+        } else if (fit.off_deg > 135.0f) {
+            print("IMU: that turned the other side up; turn the thumb side up and press Enter\n");
+        } else {
+            print("IMU: that tilted the fingers more than it turned the hand (%s degrees off); keep the fingers "
+                  "level, turn the thumb side up and press Enter\n", t[0]);
+        }
+        break;
+    case TILT_FIT_DISAGREE:
+        print("IMU: the poses disagree by %s degrees (pose %d is furthest off; was the hand turned while "
+              "tilting?). Press b to go back and redo poses, or z to start again\n", t[0], (int)fit.pose + 1);
+        break;
+    default:
+        print("IMU: no reading; press Enter again\n");
+        break;
     }
-    mount = both;
-    mount_from = "z and t";
-    print("IMU mounting calibrated (fingers tilted %s degrees). %s\n", hand_imu_fixed(t, sizeof(t), tilt, 0U),
-          config.save_text);
-    print_mount(true);
 }
 
 static const char *skip_spaces(const char *at)
@@ -186,6 +251,8 @@ bool hand_imu_parse_mount(const char *line, float m[9])
     return true;
 }
 
+void hand_imu_on_calibrated(void (*calibrated)(const float mount[9])) { on_calibrated = calibrated; }
+
 void hand_imu_set_mount(const float m[9], const char *from)
 {
     for (unsigned i = 0; i < 9U; i++) { mount.axis[i / 3U][i % 3U] = m[i]; }
@@ -200,18 +267,42 @@ bool hand_imu_key(char key)
         hand_imu_print_status();
         return true;
     }
-    if (key != 'z' && key != 'Z' && key != 't' && key != 'T') { return false; }
-    key = (char)(key | 0x20);   /* lower case */
-    if (!found) {
-        print("\nIMU: no chip to calibrate\n");
-    } else if (key == 't' && !level_saved) {
-        print("\nIMU: press z first, with the palm down and level\n");
-    } else {
-        print("\nIMU: %s, hold still...\n", key == 'z' ? "palm down and level" : "fingers tilted up");
-        capturing = key;
-        captured = 0;
+    if (key == 'z' || key == 'Z') {
+        capturing = false;
+        if (!found) {
+            pose = -1;
+            print("\nIMU: no chip to calibrate\n");
+            return true;
+        }
+        print("\nIMU calibration, %u poses: hold each still and press Enter. b = back one pose, s = stop "
+              "(keeps the mounting in use)\n", (unsigned)TILT_POSES);
+        pose = TILT_POSE_LEVEL;
+        prompt();
+        return true;
     }
-    return true;
+    if (pose < 0) { return false; }     /* Enter, b and s are the board's when not calibrating */
+    if (key == '\r' || key == '\n') {
+        if (!capturing) {
+            print("IMU: hold still...\n");
+            capturing = true;
+            captured = 0;
+        }
+        return true;
+    }
+    if (key == 'b' || key == 'B') {
+        capturing = false;
+        if (pose > TILT_POSE_LEVEL) { pose--; }
+        print("\nIMU: back to pose %d.\n", pose + 1);
+        prompt();
+        return true;
+    }
+    if (key == 's' || key == 'S') {
+        capturing = false;
+        pose = -1;
+        print("\nIMU calibration stopped; still using the mounting from %s.\n", mount_from);
+        return true;
+    }
+    return false;
 }
 
 void hand_imu_poll(uint32_t now_ms)
@@ -234,7 +325,9 @@ void hand_imu_poll(uint32_t now_ms)
     if (!lsm303_read(&chip, raw)) {
         if (++failures >= HAND_IMU_MAX_FAILURES) {
             found = false;
-            capturing = 0;
+            capturing = false;
+            if (pose >= 0) { print("IMU calibration stopped.\n"); }
+            pose = -1;
             last_look = now_ms;
             print("IMU: stopped answering; roll and pitch are not sent. Looking again every %u s\n",
                   HAND_IMU_RETRY_MS / 1000U);
@@ -256,7 +349,7 @@ bool hand_imu_angles(tilt_angles_t *angles)
     return found && filter.started && tilt_angles(&mount, filter.up, angles);
 }
 
-bool hand_imu_capturing(void) { return capturing != 0; }
+bool hand_imu_calibrating(void) { return pose >= 0; }
 
 void hand_imu_print_status(void)
 {

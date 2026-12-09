@@ -186,7 +186,7 @@ void imu_run(void)
           "pitch,\n");
     print("received over XBee from the glove board. No cameras. Speed limit %u deg/s, %u ms steps\n",
           (unsigned)ARM_SPEED_DEG_S, (unsigned)TRACK_STEP_MS);
-    print("Calibrate the IMU in the glove terminal (z with the hand flat, palm down)\n");
+    print("Calibrate the IMU in the glove terminal (z, then Enter at each of 4 poses)\n");
     memset(&glove, 0, sizeof(glove));
     xbee_rx_init();
 #endif
@@ -242,7 +242,7 @@ void imu_run(void)
             }
         }
 #if defined(APP_IMU)
-        if (now - last_status >= STATUS_MS && !hand_imu_capturing()) {
+        if (now - last_status >= STATUS_MS && !hand_imu_calibrating()) {
             last_status = now;
             imu_print_status();
         }

@@ -133,33 +133,50 @@ its last roll until the fingers come back.
 
 ## Calibrate the mounting (keys in the glove terminal)
 
-The firmware assumes the chip lies flat on the back of the hand, top facing out,
-with its printed **+x label toward the wrist** (along the forearm) and **+y to
-your right**, as mounted since December 9, 2026. That is `TILT_FINGERS_X` -1 and
-`TILT_FINGERS_Y` 0 in [library/hand_tilt.h](../library/hand_tilt.h): the
-fingers' direction in the chip's labels. Change them there if the chip is
-remounted (for example 1 and 0 for +x toward the fingers), then reflash the
-glove.
+Press **z**, then hold four poses, pressing **Enter** at each (like the
+camera's calibration). Hold still for 0.3 s after each Enter:
 
-1. **Lay the hand flat** (palm down and level) and press **z**. Hold still for
-   0.3 s. Roll and pitch now read 0 there. For a chip mounted as above, even if
-   it sits a little tilted, this is the whole calibration. z takes the fingers'
-   direction from the mounting above, not from the calibration in use, so it
-   also fixes a saved calibration whose direction is wrong.
-2. Only if the chip is turned some other way: then tilt the fingers up about 45°
-   without turning the hand, and press **t**. This sets which way the fingers
-   point. It must be at least 15° from level. Such a chip needs z and t together
-   each time: z alone goes back to the mounting above.
+1. **Palm down and level.** Roll and pitch read 0 here.
+2. **Fingers tilted up** about 45° (bend the wrist up, without turning the hand).
+3. **Fingers tilted down** about 45°.
+4. **Fingers level, the hand turned** about 45° so the thumb side goes up (for a
+   right hand: the left side, clockwise as you look along your forearm).
 
-Before December 9, 2026 the firmware assumed the +x label toward the fingers.
-With this chip's +x toward the wrist, z alone then got the fingers' direction
-backwards, so roll and pitch both read reversed and the arm's hand turned the
-opposite way. Calibrations saved then (`calibration/imu/2026-12-09_09-21-02.h`)
-have that fault: press z once with the new glove firmware to save a good one.
+Gravity is the same 1 g in every pose, so once the chip's axes are known the
+angles are exact: no scale to fit, and the 45° need not be exact (each tilted
+pose only has to be at least 15° from level). The poses show which way the
+hand's axes point in the chip: the fingers' direction from poses 2 and 3, the
+hand's left from pose 4, averaged. So the chip can be mounted any way, and the
+printed labels do not matter.
+
+Each pose is checked as it is held. The glove refuses one that tilted under 15°,
+went the wrong way (fingers up again in pose 3, the other side up in pose 4, or
+a tilt instead of a turn), or moved during the 0.3 s; hold it again and press
+Enter. If the three directions differ by over 25° (the hand turned while
+tilting, say), it says which pose is furthest off. **b** goes back a pose, **z**
+starts again, **s** stops and keeps the mounting in use. The glove's status
+lines pause while you calibrate.
+
+At the end the glove prints each pose's tilt, how well they agree, and which of
+the chip's labels the fingers point along, for example `The fingers point along
+the chip's -x label (18 degrees off it)`.
+
+Without a calibration file the firmware assumes the chip lies flat, top out,
+with its **+x label toward the wrist** and **+y to your right** (as mounted since
+December 9, 2026): `TILT_FINGERS_X` -1 and `TILT_FINGERS_Y` 0 in
+[library/hand_tilt.h](../library/hand_tilt.h). The calibration says if the chip
+sits otherwise.
+
+Before December 9, 2026, z alone calibrated (palm flat) and took the fingers'
+direction from the chip's +x label. With this chip's +x toward the wrist that
+got the direction backwards, so roll and pitch both read reversed.
+`calibration/imu/2026-12-09_09-21-02.h` has that fault, and
+`2026-12-09_12-28-27.h` relied on the labels too; calibrate again with the four
+poses.
 
 (**c** in the glove terminal is the finger calibration, so the IMU uses **z**.)
 
-After z, and again after t, the glove prints a `#define IMU_MOUNT { ... }` line.
+After the last pose the glove prints a `#define IMU_MOUNT { ... }` line.
 The [glove terminal](../scripts/glove-terminal.py) saves it as a new file in
 [calibration/imu/](../calibration/imu/README.md), named by the time, exactly as
 it saves the finger calibrations in `calibration/glove/`:
@@ -167,18 +184,26 @@ it saves the finger calibrations in `calibration/glove/`:
 - each F5 builds the glove with the most recent file in each folder;
 - when the glove restarts while the terminal runs, the terminal sends the most
   recent of each if the glove was built with an older one;
-- to go back, delete (or move away) the newer files.
+- the glove also keeps each new calibration (and each one the terminal sends)
+  in its own flash, and uses it at every start, without the laptop, until a
+  firmware with another built-in file is flashed
+  ([glove calibration](glove-calibration.md#saved-calibrations));
+- to go back to an older file, calibrate again (z): deleting the newer files
+  changes only what the next build has built in, and the glove keeps using the
+  calibration it stored.
 
 Press **i** at any time to show the chip, the mounting and the angles.
 
 The same keys work in the arm terminal for `DEMO=imu`, where you paste the
 printed line into [modules/imu_mount.h](../modules/imu_mount.h) yourself. The
-glove's other keys (c, Enter, 1–5, b, a, u, s, #) are unchanged.
+glove's other keys (c, Enter, 1–5, b, a, u, s, #) are unchanged; while the IMU
+calibrates, Enter, b and s are the IMU's.
 
 ## Order of work
 
 1. **Exo: Hand + Glove** (F5): calibrate the fingers (**c**, Enter at each
-   pose, Enter) and the IMU (**z**) in the glove terminal.
+   pose, Enter) and the IMU (**z**, Enter at each of four poses) in the glove
+   terminal.
 2. **Exo: Arm + Glove** (F5): flashes the arm (`DEMO=track`, roll and pitch from
    the glove) and the glove again, built with the most recent finger and IMU
    calibrations. The camera board, flashed earlier with **Exo: Arm + Camera**,
@@ -246,7 +271,7 @@ transfer.
 | [modules/track.c](../modules/track.c) | Arm tracking; `ORIENT` picks where roll and pitch come from |
 | [modules/imu.c](../modules/imu.c) | The IMU wired to the arm board: `DEMO=imu`, `ORIENT=imu` |
 | [tests/test_imu.c](../tests/test_imu.c) | Each chip on a simulated bus, angles for any mounting, calibration, filter |
-| [tests/test_hand_imu.c](../tests/test_hand_imu.c) | Finding the chip late or again, z and t calibration of a crooked chip |
+| [tests/test_hand_imu.c](../tests/test_hand_imu.c) | Finding the chip late or again, the four-pose calibration of a crooked chip, its refusals, b and s |
 | [tests/test_i2c_master.c](../tests/test_i2c_master.c) | The software I2C against a simulated LSM303 at the pin level |
 
 `tests/test_glove_loop.c` (built with `GLOVE_IMU`), `tests/test_xbee_rx.c` and

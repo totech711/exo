@@ -205,8 +205,8 @@ For the hand and glove (`python3 scripts/setup-dual-debug.py --pair glove`, then
 **Exo: Hand + Glove**), open one terminal tab per board. Calibrate and follow from
 the glove terminal (**c**, Enter at each pose, then Enter). See
 [glove calibration](glove-calibration.md). The glove's IMU calibrates from the
-same terminal: **z** with the hand flat, palm down (**t** only for a chip that
-is turned; [details](imu.md)). Both are saved, in `calibration/glove/` and
+same terminal: **z**, then Enter at each of four poses (flat, fingers up,
+fingers down, thumb side up; [details](imu.md)). Both are saved, in `calibration/glove/` and
 `calibration/imu/`, and every glove build uses the most recent of each.
 
 Glove board (probe 591215290), with the terminal that saves every calibration

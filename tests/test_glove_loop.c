@@ -23,6 +23,29 @@ static int test_printf(const char *format, ...) __attribute__((format(printf, 1,
 XMC_USIC_CH_t test_uart;
 XMC_USIC_CH_t test_terminal_uart;
 
+/* The glove's flash sector for kept calibrations (glove_store.h): 8 pages here.
+   run() starts with it erased (a board never used); restart() keeps it, as
+   unplugging the glove or flashing the same firmware does. */
+static uint32_t sector[8U * GLOVE_STORE_PAGE / 4U];
+static bool sector_erase(void) { memset(sector, 0, sizeof(sector)); return true; }
+static bool sector_program(uint32_t offset, const uint32_t words[GLOVE_STORE_PAGE / 4U])
+{
+    assert(offset % GLOVE_STORE_PAGE == 0U && offset < sizeof(sector));
+    for (unsigned i = 0; i < GLOVE_STORE_PAGE / 4U; i++) {
+        assert(sector[offset / 4U + i] == 0U);          /* only erased pages are written */
+        sector[offset / 4U + i] = words[i];
+    }
+    return true;
+}
+const char *glove_flash_open(glove_flash_t *flash)
+{
+    flash->base = (const volatile uint8_t *)sector;
+    flash->size = sizeof(sector);
+    flash->erase = sector_erase;
+    flash->program = sector_program;
+    return 0;
+}
+
 #define MAX_PACKETS 1200U
 
 static uint64_t now_us, end_us;
@@ -166,9 +189,14 @@ void hand_imu_init(const hand_imu_config_t *config, uint32_t now_ms)
 {
     assert(config->bus.write == i2c_master_write && config->bus.read == i2c_master_read && now_ms < 10U);
 #ifdef IMU_CALIBRATION_FILE
-    /* calibration/imu/test.h, built in: { 0, 1, 0, -1, 0, 0, 0, 0, 1 } */
-    assert(config->mount != 0 && config->mount[1] == 1.0f && config->mount[3] == -1.0f);
-    assert(strcmp(config->mount_from, "calibration/imu/test.h") == 0);
+    if (strcmp(config->mount_from, "stored on the glove (loaded from the glove terminal)") == 0) {
+        /* kept since the terminal sent { 1, 0, 0, 0, 1, 0, 0, 0, 1 } */
+        assert(config->mount != 0 && config->mount[0] == 1.0f && config->mount[1] == 0.0f);
+    } else {
+        /* calibration/imu/test.h, built in: { 0, 1, 0, -1, 0, 0, 0, 0, 1 } */
+        assert(config->mount != 0 && config->mount[1] == 1.0f && config->mount[3] == -1.0f);
+        assert(strcmp(config->mount_from, "calibration/imu/test.h") == 0);
+    }
 #else
     assert(config->mount == 0 && strcmp(config->mount_from, "none") == 0);
 #endif
@@ -191,6 +219,8 @@ void hand_imu_set_mount(const float mount[9], const char *from)
     mounts_set++;
 }
 void hand_imu_poll(uint32_t now_ms) { (void)now_ms; }
+void hand_imu_on_calibrated(void (*calibrated)(const float mount[9])) { assert(calibrated != 0); }
+bool hand_imu_calibrating(void) { return false; }
 bool hand_imu_key(char key)
 {
     if (key != 'z' && key != 't' && key != 'i') { return false; }
@@ -208,7 +238,8 @@ bool hand_imu_angles(tilt_angles_t *angles)
 }
 #endif
 
-static void run(uint32_t until_ms)
+/* Starts the glove (its kept calibrations as they are) and runs it until then. */
+static void restart(uint32_t until_ms)
 {
     now_us = 0;
     end_us = (uint64_t)until_ms * 1000U;
@@ -220,6 +251,13 @@ static void run(uint32_t until_ms)
     finger_parser_reset(&parser);
     if (setjmp(finished) == 0) { glove_run(); }
     keys = NULL;
+}
+
+/* The same, on a glove that has kept no calibration. */
+static void run(uint32_t until_ms)
+{
+    memset(sector, 0, sizeof(sector));
+    restart(until_ms);
 }
 
 /* All packets in [from, to) have these valid bits and closures within tol of
@@ -279,14 +317,20 @@ int main(void)
     run(2000);
     assert(strstr(output, "Built-in calibration: calibration/glove/test.h\n"
                           "Built-in IMU calibration: calibration/imu/test.h\n"));
-    assert(mounts_set == 1U && strstr(output, "\nIMU calibration loaded.\n"));
+    assert(mounts_set == 1U && strstr(output, "\nIMU calibration loaded.\nKept on the glove"));
     assert(strstr(output, "Not loaded: that is not a complete IMU calibration line. The IMU mounting stays."));
     assert(strstr(output, "\nFollowing: the hand copies your fingers. s = stop\n"));
     for (unsigned i = 0; i < packet_count; i++) {
         assert((packets[i].p.valid & FINGER_ALL_VALID) == (packets[i].t < 1000U ? 0U : 0x15U));
     }
-    printf("PASS: glove loop with both calibrations built in takes an IMU calibration from the terminal and "
-           "still follows after 1 s\n");
+
+    /* Restarted: the IMU calibration loaded is kept; the fingers' built-in one is used. */
+    restart(1500);
+    assert(strstr(output, "Built-in calibration: calibration/glove/test.h\n"
+                          "IMU calibration stored on the glove: loaded from the glove terminal (built in: "
+                          "calibration/imu/test.h)\n"));
+    printf("PASS: glove loop with both calibrations built in takes an IMU calibration from the terminal, "
+           "keeps it on the glove, and still follows after 1 s\n");
     return 0;
 #elif defined(GLOVE_IMU)
     /* The IMU's roll and pitch ride in every packet once it has a reading;
@@ -343,6 +387,16 @@ int main(void)
     for (unsigned i = 0; i < packet_count; i++) {
         if (packets[i].t >= 400U) { assert(packets[i].p.valid == 0x02U); }
     }
+    assert(strstr(output, "Kept on the glove: used after unplugging or flashing too"));
+
+    /* Restarted: the loaded one is still used, though another is built in. */
+    restart(2000);
+    assert(strstr(output, "Calibration stored on the glove: loaded from the glove terminal (built in: "
+                          "calibration/glove/test.h)\n") && !strstr(output, "Built-in calibration:"));
+    assert(strstr(output, "Calibration stored on the glove (index): following in 1 s. s = stop"));
+    for (unsigned i = 0; i < packet_count; i++) {
+        assert(packets[i].p.valid == (packets[i].t < 1000U ? 0U : 0x02U));
+    }
 
     /* s in that second: it stays stopped. Enter: it follows at once. */
     type_at(300, "s");
@@ -396,6 +450,7 @@ int main(void)
     assert(strstr(output, "-> calibrating, hand at pose 2 of 14 (17% closed)"));
     assert(strstr(output, "Following: the hand copies your fingers.") && strstr(output, "-> hand closed % T"));
     assert(!strstr(output, "Redo it") && !strstr(output, "failed") && !strstr(output, "not calibrated"));
+    assert(strstr(output, "Kept on the glove: used after unplugging or flashing too, until a newer file is built in."));
 
     /* The printed line gives back the same curves. */
     const char *line = strstr(output, "#define FLEX_CALIBRATION {");
@@ -436,6 +491,25 @@ int main(void)
     assert(all_near(1100, 3000, FINGER_ALL_VALID, 0.3, 60));
     assert(all_near(3600, 6000, FINGER_ALL_VALID, 0.8, 60));
     assert(!strstr(output, "Calibration: the hand") && !strstr(output, "Stopped") && !strstr(output, "dropped"));
+    assert(strstr(output, "Kept on the glove: used after unplugging or flashing too"));
+
+    /* Restarted (unplugged, or flashed with the same built-in calibration): the
+       loaded one is used again and followed 1 s later; there is no "Built-in"
+       line, so the glove terminal sends nothing. */
+    restart(3000);
+    assert(strstr(output, "Calibration stored on the glove: loaded from the glove terminal (built in: none)\n") &&
+           !strstr(output, "Built-in calibration:"));
+    assert(strstr(output, "Calibration stored on the glove (thumb index middle ring pinky): following in 1 s. "
+                          "s = stop, Enter = follow now"));
+    assert(all_near(0, 1000, 0, 0.0, FINGER_CLOSED) && all_near(1100, 3000, FINGER_ALL_VALID, 0.3, 60));
+
+    /* u (drop it) is kept too. */
+    type_at(1500, "u");
+    restart(2000);
+    assert(strstr(output, "Calibration dropped. Press c to calibrate.\nKept on the glove"));
+    restart(1500);
+    assert(strstr(output, "Not calibrated: the calibration stored on the glove (dropped with u) has no calibrated "
+                          "finger.") && all_near(0, 1500, 0, 0.0, FINGER_CLOSED));
 
     /* Anything else starting with # loads nothing; its letters are not keys either. */
     type_at(500, "#calibrate\r");

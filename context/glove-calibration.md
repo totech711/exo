@@ -193,11 +193,32 @@ no time-named file, the first `.h` by name, such as an older `main.h`). The boar
 prints `Built-in calibration: calibration/glove/<file>` and follows it a second
 later, without Enter. If a newer calibration was saved since that F5, the glove
 terminal sends it in that second, so every restart uses the most recent one
-while the terminal runs (`--no-auto-load` turns that off). Any key but z, t and i
+while the terminal runs (`--no-auto-load` turns that off). Any key but z and i
 in that second cancels the wait: **s** stays stopped, **Enter** follows now.
 
-To go back to an older calibration, delete (or move away) the newer files. To
-build with another file for one run, set `FLEX_CALIBRATION_FILE` in
+**Kept on the glove** (since December 9, 2026). Whenever the glove starts using
+a calibration during a run (one you make with **c**, **1**–**5** or **a**, a
+drop with **u**, or one loaded from the glove terminal), it also writes it to
+its own flash and prints `Kept on the glove`. Every later start uses it, with no
+laptop: after unplugging, and after flashing a firmware with the same built-in
+file. The board then prints `Calibration stored on the glove: calibrated on the
+glove (built in: calibration/glove/<file>)` instead of the `Built-in` line, and
+the glove terminal sends nothing. A firmware built with another file (one saved
+since, say by calibrating with the terminal running) starts from that file
+again, until the next calibration or load. The IMU calibration (**z**) is kept
+the same way.
+
+The flash used is the XMC4700's last sector (256 KB at `0x0C1C0000`, see
+[glove_store.h](../flexsensor/include/glove_store.h)). Flashing the firmware
+leaves it alone, since the J-Link erases only the sectors the program needs;
+**Erase Device (JLink)** clears it. Each calibration takes one 256-byte page,
+written in about 5 ms; after about 1,000 the sector is erased (the glove stops
+for a few seconds and says so) and the latest calibrations written back.
+
+To go back to an older calibration, press **l** in the glove terminal and pick
+it: that is a load, so it is kept. Deleting (or moving away) the newer files
+changes only what the next build has built in; a calibration kept on the glove
+since the older file was built in stays in use. To build with another file for one run, set `FLEX_CALIBRATION_FILE` in
 `flexsensor/Makefile` to its name (or `none` to start uncalibrated).
 
 **Loading one while running.** In the glove terminal press **l**. It lists the

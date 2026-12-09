@@ -225,8 +225,8 @@ static void test_angles(void)
     assert(!tilt_angles(&m, zero, &a));
     printf("  chip mounted as expected: roll %.3f, pitch %.3f degrees at most, any heading\n", rw, pw);
 
-    /* The chip mounted crooked: wrong without calibration, exact after the two
-       poses, even with the heading changed between them. */
+    /* The chip mounted crooked: wrong without calibration, exact after the four
+       poses, even with the heading changed between them and the tilts uneven. */
     mat3 crooked, t;
     turn(2, -50.0, crooked);
     turn(0, 30.0, t);
@@ -236,43 +236,76 @@ static void test_angles(void)
     sweep(&m, crooked, false, &rw, &pw);
     assert(rw > 20.0);
     printf("  chip mounted crooked, not calibrated: roll off by up to %.0f degrees\n", rw);
-    float level[3], tilted[3];
-    reading(crooked, 20.0, 0.0, 0.0, still, 1000.0, level);
-    reading(crooked, -10.0, 45.0, 0.0, still, 1000.0, tilted);
-    float tilt;
-    tilt_mount_t cal;
-    assert(tilt_mount_from_poses(level, tilted, &cal, &tilt) && fabs(tilt - 45.0) < 0.01);
+    float up[TILT_POSES][3];
+    reading(crooked, 20.0, 0.0, 0.0, still, 1000.0, up[TILT_POSE_LEVEL]);
+    reading(crooked, -10.0, 45.0, 0.0, still, 1000.0, up[TILT_POSE_FINGERS_UP]);
+    reading(crooked, 60.0, -30.0, 0.0, still, 1000.0, up[TILT_POSE_FINGERS_DOWN]);
+    reading(crooked, 0.0, 0.0, 40.0, still, 1000.0, up[TILT_POSE_LEFT_UP]);
+    tilt_mount_t cal = m;
+    tilt_fit_t fit;
+    /* Checked pose by pose: the mounting is set only after the last. */
+    for (int p = TILT_POSE_LEVEL; p < TILT_POSE_LEFT_UP; p++) {
+        assert(tilt_mount_fit((const float (*)[3])up, (tilt_pose_t)p, &cal, &fit) && fit.result == TILT_FIT_OK);
+        assert(memcmp(&cal, &m, sizeof(cal)) == 0);
+    }
+    assert(tilt_mount_fit((const float (*)[3])up, TILT_POSE_LEFT_UP, &cal, &fit));
+    assert(fabs(fit.tilt_deg[TILT_POSE_FINGERS_UP] - 45.0) < 0.01 && fabs(fit.tilt_deg[TILT_POSE_FINGERS_DOWN] - 30.0) < 0.01);
+    assert(fabs(fit.tilt_deg[TILT_POSE_LEFT_UP] - 40.0) < 0.01 && fit.off_deg < 0.1);
     sweep(&cal, crooked, true, &rw, &pw);
     assert(rw < 0.01 && pw < 0.01);
 
-    /* The tilt pose turned 5 degrees by mistake: the fingers' direction is 5
-       degrees off, so tilts read up to 5 degrees off, and turns up to about 9
-       at the steepest (fingers 60 degrees up, palm up). */
-    reading(crooked, 0.0, 45.0, 5.0, still, 1000.0, tilted);
-    assert(tilt_mount_from_poses(level, tilted, &cal, &tilt));
+    /* The user's chip (December 9, 2026): +x label toward the wrist, tilted 20
+       degrees. The poses find it whatever the labels say. */
+    mat3 users;
+    turn(2, 180.0, users);
+    turn(0, 12.0, t);
+    multiply(users, t, users);
+    turn(1, -16.0, t);
+    multiply(users, t, users);
+    reading(users, 0.0, 0.0, 0.0, still, 1000.0, up[TILT_POSE_LEVEL]);
+    reading(users, 0.0, 40.0, 0.0, still, 1000.0, up[TILT_POSE_FINGERS_UP]);
+    reading(users, 0.0, -40.0, 0.0, still, 1000.0, up[TILT_POSE_FINGERS_DOWN]);
+    reading(users, 0.0, 0.0, 45.0, still, 1000.0, up[TILT_POSE_LEFT_UP]);
+    assert(tilt_mount_fit((const float (*)[3])up, TILT_POSE_LEFT_UP, &cal, &fit));
+    assert(cal.axis[0][0] < -0.9f);     /* the fingers along the chip's -x */
+    sweep(&cal, users, true, &rw, &pw);
+    assert(rw < 0.01 && pw < 0.01);
+
+    /* Each pose turned or tilted 6 degrees off by mistake: averaged, the angles
+       stay within a few degrees. */
+    reading(crooked, 20.0, 0.0, 0.0, still, 1000.0, up[TILT_POSE_LEVEL]);
+    reading(crooked, 0.0, 45.0, 6.0, still, 1000.0, up[TILT_POSE_FINGERS_UP]);
+    reading(crooked, 0.0, -40.0, -6.0, still, 1000.0, up[TILT_POSE_FINGERS_DOWN]);
+    reading(crooked, 0.0, 6.0, 40.0, still, 1000.0, up[TILT_POSE_LEFT_UP]);
+    assert(tilt_mount_fit((const float (*)[3])up, TILT_POSE_LEFT_UP, &cal, &fit) && fit.off_deg < 15.0);
     sweep(&cal, crooked, true, &rw, &pw);
-    assert(rw < 10.0 && pw < 5.5);
-    printf("  calibrated with z and u: exact; with the u pose turned 5 degrees: roll %.1f, pitch %.1f at most\n",
-           rw, pw);
+    assert(rw < 8.0 && pw < 5.0);
+    printf("  calibrated with 4 poses: exact; with each pose 6 degrees off: roll %.1f, pitch %.1f at most "
+           "(poses agree within %.0f)\n", rw, pw, fit.off_deg);
 
-    /* Tilted too little: refused. */
-    reading(crooked, 0.0, 10.0, 0.0, still, 1000.0, tilted);
-    assert(!tilt_mount_from_poses(level, tilted, &cal, &tilt) && fabs(tilt - 10.0) < 0.01);
-
-    /* Level only (z without u): reads 0 at level; the fingers' direction comes
-       from the chip's mounting, here 20 degrees off, so tilts read a little low. */
-    mat3 yawed;
-    mounted(yawed);
-    turn(2, 20.0, t);
-    multiply(yawed, t, yawed);
-    turn(0, 10.0, t);
-    multiply(yawed, t, yawed);
-    reading(yawed, 0.0, 0.0, 0.0, still, 1000.0, level);
-    assert(tilt_mount_from_level(level, &m, &cal));
-    assert(tilt_angles(&cal, level, &a) && fabs(a.roll_deg) < 0.01 && fabs(a.pitch_deg) < 0.01);
-    reading(yawed, 0.0, 40.0, 0.0, still, 1000.0, r);
-    assert(tilt_angles(&cal, r, &a) && fabs(a.pitch_deg - 40.0) < 4.0);
-    printf("  level only, chip 20 degrees off the fingers: 40 degrees up reads %.1f\n", a.pitch_deg);
+    /* Refused: too little tilt, the wrong way, or poses that disagree. */
+    reading(crooked, 0.0, 10.0, 0.0, still, 1000.0, up[TILT_POSE_FINGERS_UP]);
+    assert(!tilt_mount_fit((const float (*)[3])up, TILT_POSE_FINGERS_UP, &cal, &fit));
+    assert(fit.result == TILT_FIT_TOO_LITTLE && fit.pose == TILT_POSE_FINGERS_UP &&
+           fabs(fit.tilt_deg[TILT_POSE_FINGERS_UP] - 10.0) < 0.01);
+    reading(crooked, 0.0, 45.0, 0.0, still, 1000.0, up[TILT_POSE_FINGERS_UP]);
+    reading(crooked, 0.0, 30.0, 0.0, still, 1000.0, up[TILT_POSE_FINGERS_DOWN]);        /* up again */
+    assert(!tilt_mount_fit((const float (*)[3])up, TILT_POSE_FINGERS_DOWN, &cal, &fit));
+    assert(fit.result == TILT_FIT_WRONG_WAY && fit.pose == TILT_POSE_FINGERS_DOWN && fit.off_deg > 170.0);
+    reading(crooked, 0.0, -30.0, 0.0, still, 1000.0, up[TILT_POSE_FINGERS_DOWN]);
+    reading(crooked, 0.0, 0.0, -40.0, still, 1000.0, up[TILT_POSE_LEFT_UP]);            /* the right side up */
+    assert(!tilt_mount_fit((const float (*)[3])up, TILT_POSE_LEFT_UP, &cal, &fit));
+    assert(fit.result == TILT_FIT_WRONG_WAY && fit.pose == TILT_POSE_LEFT_UP && fit.off_deg > 170.0);
+    reading(crooked, 0.0, 30.0, 0.0, still, 1000.0, up[TILT_POSE_LEFT_UP]);             /* tilted, not turned */
+    assert(!tilt_mount_fit((const float (*)[3])up, TILT_POSE_LEFT_UP, &cal, &fit));
+    assert(fit.result == TILT_FIT_WRONG_WAY && fabs(fit.off_deg - 90.0) < 0.01);
+    reading(crooked, 0.0, 30.0, 40.0, still, 1000.0, up[TILT_POSE_LEFT_UP]);            /* both */
+    assert(!tilt_mount_fit((const float (*)[3])up, TILT_POSE_LEFT_UP, &cal, &fit));
+    assert(fit.result == TILT_FIT_DISAGREE && fit.pose == TILT_POSE_LEFT_UP && fit.off_deg > TILT_FIT_MAX_DEG);
+    printf("  refused: 10 degrees of tilt, fingers up twice, the other side up, a tilt for the turn, "
+           "a pose %.0f degrees off\n", fit.off_deg);
+    const float none[TILT_POSES][3] = { { 0 } };
+    assert(!tilt_mount_fit(none, TILT_POSE_LEVEL, &cal, &fit) && fit.result == TILT_FIT_NO_READING);
 }
 
 static void test_filter(void)
@@ -338,6 +371,6 @@ int main(void)
     test_angles();
     test_filter();
     puts("PASS: glove IMU (LSM303 found and read on each address, hand roll and pitch from gravity with any "
-         "mounting, two-pose calibration, filter)");
+         "mounting, four-pose calibration, filter)");
     return 0;
 }
