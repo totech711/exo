@@ -4,7 +4,7 @@
 #include "xmc_vadc.h"
 #include <stdint.h>
 
-#define FSR_NUM     5                           // FSRs on G0 CH0-CH4
+#define FSR_NUM     3                           // FSRs on G0 CH0-CH4
 #define FSR_ALL     ((1U << FSR_NUM) - 1U)      // bit mask of all FSR channels
 
 // Hand contact state
