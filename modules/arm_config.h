@@ -74,6 +74,17 @@
 #ifndef ARM_HAND_PALM_DOWN_PITCH_DEG
 #define ARM_HAND_PALM_DOWN_PITCH_DEG 0.0f
 #endif
+/* The glove IMU's roll (library/hand_tilt.h: + = the thumb side up) times this
+   is the arm's roll (+ = servo 2 up), for ORIENT=glove and ORIENT=imu. 1: the
+   same sign. -1 turns the arm's hand the other way, if it turns opposite to
+   yours with the IMU calibrated. Set in the root Makefile; only the arm needs
+   flashing. */
+#ifndef IMU_ROLL_SIGN
+#define IMU_ROLL_SIGN 1
+#endif
+#if IMU_ROLL_SIGN != 1 && IMU_ROLL_SIGN != -1
+#error "IMU_ROLL_SIGN must be 1 or -1"
+#endif
 
 #define ARM_BASE_UNITS_FORWARD 500.0f
 #define ARM_BASE_UNITS_MIN     0U

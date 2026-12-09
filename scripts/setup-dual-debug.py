@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
 """Create a local VS Code workspace that builds, flashes and runs two XMC boards with one F5.
 
-  python3 scripts/setup-dual-debug.py                 # Exo: Arm + Camera (Pixy tracking)
-  python3 scripts/setup-dual-debug.py --pair glove    # Exo: Hand + Glove (flex sensors)
+  python3 scripts/setup-dual-debug.py                     # Exo: Arm + Camera (Pixy tracking)
+  python3 scripts/setup-dual-debug.py --pair glove        # Exo: Hand + Glove (flex sensors)
+  python3 scripts/setup-dual-debug.py --pair arm-glove    # Exo: Arm + Glove (glove IMU, tracking)
+
+Each glove build uses the most recent finger and IMU calibrations saved in
+calibration/glove/ and calibration/imu/.
 
 The root project is always the arm/hand board. Run the normal workspace setup
 (scripts/setup-mac.py) first: this reads its exo.local.code-workspace.
@@ -32,10 +36,19 @@ PAIRS = {
         "main_role": "Hand", "partner_role": "Glove", "project": "flexsensor",
         "main_demo": "fingers", "partner_demo": "glove", "partner_app": "mtb-example-xmc-empty-app",
         "name": "Exo: Hand + Glove", "workspace": "exo.glove.local.code-workspace",
-        # The hand board and the glove board (context/commands.md, December 7,
-        # 2026). The arm board is a third board (591215250). If the boards change,
-        # pass --main-serial and --partner-serial.
-        "main_serial": "591215224", "partner_serial": "591215248",
+        # The hand board and the glove board (context/commands.md; the glove's
+        # probe since December 9, 2026). The arm board is a third board
+        # (591215250). If the boards change, pass --main-serial and --partner-serial.
+        "main_serial": "591215224", "partner_serial": "591215290",
+    },
+    "arm-glove": {
+        # After calibrating with the hand: the arm (roll and pitch from the
+        # glove's IMU, ORIENT=glove) and the glove. The camera board, flashed
+        # with Arm + Camera, only needs power.
+        "main_role": "Arm", "partner_role": "Glove", "project": "flexsensor",
+        "main_demo": "track", "partner_demo": "glove", "partner_app": "mtb-example-xmc-empty-app",
+        "name": "Exo: Arm + Glove", "workspace": "exo.arm-glove.local.code-workspace",
+        "main_serial": "591215250", "partner_serial": "591215290",
     },
 }
 
@@ -167,7 +180,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--pair", choices=sorted(PAIRS), default="camera")
     parser.add_argument("--partner-project", "--camera-project", dest="partner_project", type=Path,
-                        help="default: camera/ or flexsensor/")
+                        help="default: camera/ for camera, flexsensor/ for glove and arm-glove")
     parser.add_argument("--main-serial", "--arm-serial", dest="main_serial",
                         help="J-Link serial of the arm/hand board")
     parser.add_argument("--partner-serial", "--camera-serial", dest="partner_serial",

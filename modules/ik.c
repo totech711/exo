@@ -420,6 +420,19 @@ static ik_step_t step_to(float x, float y, float z, float roll_deg, float pitch_
     return IK_STEP_MOVING;
 }
 
+bool ik_position(float *x, float *y, float *z)
+{
+    kin_joints_t joints;
+    for (unsigned joint = 0; joint < KIN_JOINTS; ++joint) {
+        const uint8_t id = servo_ids[joint];
+        float degrees;
+        if (!position_known[id] || !arm_servo_angle(id, last_position[id], &degrees)) { return false; }
+        joints.angle[joint] = to_rad(degrees);
+    }
+    kin_forward(&joints, x, y, z);
+    return true;
+}
+
 void ik_print_position(void)
 {
     print("servo 6=%u 5=%u 4=%u 3=%u 2=%u\n", last_position[ARM_BASE_ID], last_position[ARM_SHOULDER_ID],

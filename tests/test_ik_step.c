@@ -194,6 +194,8 @@ int main(void)
     delayed_ms = 0;
 
     /* The starting pose is unknown until one full move finishes. */
+    float px, py, pz;
+    assert(!ik_position(&px, &py, &pz));
     assert(ik_step_to_xyz(117, 0, 43, PERIOD, MOVE) == IK_STEP_NO_POSE && starts == 0U);
     assert(!ik_move_to_xyz(300, 0, 43) && starts == 0U);
     assert(ik_step_to_xyz(117, 0, 43, PERIOD, MOVE) == IK_STEP_NO_POSE);
@@ -307,11 +309,36 @@ int main(void)
     turn_to(117, 0, 43, 60.0f, 10.0f);
     while (ik_step_to_pose(130, 40, 60, 60.0f, 10.0f, PERIOD, MOVE) == IK_STEP_MOVING) {}
     assert(position[ARM_ROLL_ID] == turned(60.0f) && position[ARM_WRIST_ID] == tilted(130, 40, 60, 10.0f));
+    assert(ik_position(&px, &py, &pz) && fabsf(px - 130.0f) < 1.0f && fabsf(py - 40.0f) < 1.0f && fabsf(pz - 60.0f) < 1.0f);
+
+    /* Stopped partway through moves, the arm holds where it is: stepping to
+       ik_position() with a new roll and pitch moves only servos 2 and 3. */
+    srand(3);
+    unsigned holds = 0;
+    for (unsigned trial = 0; trial < 500U; trial++) {
+        const float x = roundf(random_between(TRACK_X_MIN_MM, TRACK_X_MAX_MM));
+        const float y = roundf(random_between(TRACK_Y_MIN_MM, TRACK_Y_MAX_MM));
+        const float z = roundf(random_between(TRACK_Z_MIN_MM, TRACK_Z_MAX_MM));
+        const float roll = random_between(-60.0f, 60.0f), pitch = random_between(-30.0f, 30.0f);
+        const unsigned count = 1U + (unsigned)rand() % 15U;
+        for (unsigned n = 0; n < count && ik_step_to_pose(x, y, z, 0.0f, 0.0f, PERIOD, MOVE) == IK_STEP_MOVING; n++) {}
+        const uint16_t base = position[ARM_BASE_ID], shoulder = position[ARM_SHOULDER_ID], elbow = position[ARM_ELBOW_ID];
+        assert(ik_position(&px, &py, &pz));
+        ik_step_t result;
+        unsigned guard = 0;
+        while ((result = ik_step_to_pose(px, py, pz, roll, pitch, PERIOD, MOVE)) == IK_STEP_MOVING) {
+            assert(position[ARM_BASE_ID] == base && position[ARM_SHOULDER_ID] == shoulder && position[ARM_ELBOW_ID] == elbow);
+            assert(++guard < 2000U);                 /* 120 degrees at 10 deg/s: 240 steps */
+        }
+        assert(result == IK_STEP_ARRIVED);
+        assert(position[ARM_ROLL_ID] == turned(roll) && position[ARM_WRIST_ID] == tilted(px, py, pz, pitch));
+        holds++;
+    }
 
     printf("PASS: %u deg/s synchronized steps, speed limit, exact arrival, reversal (sweep %u steps, ideal %u); "
            "random target changes: wrist z %.1f..%.1f mm, %.1f..%.1f mm from the base axis, "
            "hand tilt up to %.1f deg, base within %.1f deg, no flips; servos within %.1f units of a straight path; "
-           "roll and pitch turn servos 2 and 3 within their limits\n",
-           (unsigned)ARM_SPEED_DEG_S, sweep, ideal, low_z, high_z, low_rho, high_rho, tilt, base, worst_path_error);
+           "roll and pitch turn servos 2 and 3 within their limits, also with the arm held where it stopped (%u)\n",
+           (unsigned)ARM_SPEED_DEG_S, sweep, ideal, low_z, high_z, low_rho, high_rho, tilt, base, worst_path_error, holds);
     return 0;
 }

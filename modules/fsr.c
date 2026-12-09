@@ -3,8 +3,11 @@
 #include "xmc_vadc.h"
 #include "fsr.h"
 
-#if FSR_RELEASE_COUNTS >= VADC_G0_UPPER_BOUND_VALUE
-#error "FSR_RELEASE_COUNTS must be below the contact boundary in design.modus (VADC_G0_UPPER_BOUND_VALUE)"
+#if FSR_CONTACT_COUNTS < 1 || FSR_CONTACT_COUNTS > 4094
+#error "FSR_CONTACT_COUNTS must be from 1 to 4094 (ADC counts of 4095)"
+#endif
+#if FSR_RELEASE_COUNTS >= FSR_CONTACT_COUNTS
+#error "FSR_RELEASE_COUNTS must be below FSR_CONTACT_COUNTS"
 #endif
 
 volatile fsr_state_t fsr_state = FSR_NO_CONTACT;
@@ -12,8 +15,8 @@ volatile uint8_t     fsr_contact_count = 0;
 volatile uint8_t     fsr_contact_mask  = 0;
 
 // Switches a channel to wait for contact (OUTBOUND: above the group's upper
-// boundary, 400) or for release (INBOUND: 0..global boundary 0, the release
-// threshold). Events are off while the boundary changes, so an event raised
+// boundary, FSR_CONTACT_COUNTS) or for release (INBOUND: 0..global boundary 0,
+// FSR_RELEASE_COUNTS). Events are off while the boundary changes, so an event raised
 // afterwards is a real one in the new mode.
 static void wait_for(uint32_t ch, XMC_VADC_CHANNEL_EVGEN_t criteria, XMC_VADC_CHANNEL_BOUNDARY_t upper){
     XMC_VADC_GROUP_ChannelClearEvent(VADC_G0, ch);
@@ -23,6 +26,9 @@ static void wait_for(uint32_t ch, XMC_VADC_CHANNEL_EVGEN_t criteria, XMC_VADC_CH
 }
 
 void fsr_init(void){
+    // The group's upper boundary is the contact threshold (replacing the 400 in
+    // design.modus); its lower one stays 0. Only the FSR channels use group 0.
+    XMC_VADC_GROUP_SetBoundaries(VADC_G0, VADC_G0_LOWER_BOUND_VALUE, FSR_CONTACT_COUNTS);
     // Global boundary 0 is the release threshold; nothing else on this board uses it.
     XMC_VADC_GLOBAL_SetBoundaries(VADC, FSR_RELEASE_COUNTS, 0U);
     XMC_VADC_GROUP_ChannelSetEventInterruptNode(VADC_G0, 0, XMC_VADC_SR_GROUP_SR0);
@@ -57,14 +63,14 @@ void VADC_G0_SR0_INTERRUPT_HANDLER(void){
             fsr_contact_mask |= (uint8_t)(1U << ch);
             fsr_contact_count++;
 
-            // INBOUND with the release threshold: the interrupt fires when the VADC count for this channel is 0..300
+            // INBOUND with the release threshold: the interrupt fires when the VADC count for this channel is 0..FSR_RELEASE_COUNTS
             wait_for(ch, XMC_VADC_CHANNEL_EVGEN_INBOUND, XMC_VADC_CHANNEL_BOUNDARY_GLOBAL_BOUND0);
         } else {
             // went back below the boundary -> wait for it to go over again
             fsr_contact_mask &= (uint8_t)~(1U << ch);
             fsr_contact_count--;
 
-            // OUTBOUND with the contact boundary: the interrupt fires when the VADC count for this channel exceeds 400
+            // OUTBOUND with the contact boundary: the interrupt fires when the VADC count for this channel exceeds FSR_CONTACT_COUNTS
             wait_for(ch, XMC_VADC_CHANNEL_EVGEN_OUTBOUND, XMC_VADC_CHANNEL_BOUNDARY_GROUP_BOUND1);
         }
     }

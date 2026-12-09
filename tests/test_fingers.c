@@ -150,8 +150,9 @@ int main(void)
     assert(pulse_at[2][140 + full_ms] == 1350U && pulse_at[4][140 + full_ms] == 1725U);
     assert(pulse_at[3][1500] == 2100U);
     assert(strstr(output, " M50 R-- P25, following, 19 packets/s"));   /* from 100 ms */
-    assert(strstr(output, "holding. 198 bytes received in the last second, last: ") &&
-           strstr(output, "(a finger packet starts A5 5A 46)"));
+    char quiet[80];     /* the packets of the last second: 1500..1550 ms */
+    snprintf(quiet, sizeof(quiet), "holding. %u bytes received in the last second, last: ", 11U * FINGER_PKT_SIZE);
+    assert(strstr(output, quiet) && strstr(output, "(a finger packet starts A5 5A 46)"));
 
     /* A new target partway: the finger turns back right away. */
     finger_packet_t open = { .valid = FINGER_ALL_VALID, .closure = { 0 } };

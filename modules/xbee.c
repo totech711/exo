@@ -14,11 +14,15 @@ static const uint32_t RX_FLAGS = XMC_UART_CH_STATUS_FLAG_RECEIVE_INDICATION |
 static track_parser_t rx_parser;
 static track_position_t rx_position;     // newest valid packet
 static volatile bool rx_new = false;     // a new unread valid packet is waiting
+static finger_parser_t glove_parser;
+static finger_packet_t glove_packet;     // newest valid glove packet
+static volatile bool glove_new = false;
 static xbee_report_t rx_report;          // raw bytes, for checking the link
 
 void xbee_rx_init(void)
 {
     track_parser_reset(&rx_parser);
+    finger_parser_reset(&glove_parser);
     NVIC_SetPriority(XBEE_UART_RECEIVE_EVENT_IRQN, 10U);
     NVIC_EnableIRQ(XBEE_UART_RECEIVE_EVENT_IRQN);
 }
@@ -34,6 +38,10 @@ static void handle_byte(uint8_t byte)
     }
 
     if (track_parser_feed(&rx_parser, byte, &rx_position)) { rx_new = true; }
+    if (finger_parser_feed(&glove_parser, byte, &glove_packet)) {
+        glove_new = true;
+        rx_report.glove_packets++;
+    }
 }
 
 // Runs when the UART receives data. The UART holds up to two bytes and returns
@@ -56,6 +64,16 @@ bool xbee_get_position(track_position_t *position)
     NVIC_DisableIRQ(XBEE_UART_RECEIVE_EVENT_IRQN);
     *position = rx_position;
     rx_new = false;
+    NVIC_EnableIRQ(XBEE_UART_RECEIVE_EVENT_IRQN);
+    return true;
+}
+
+bool xbee_get_glove(finger_packet_t *packet)
+{
+    if (!glove_new) { return false; }
+    NVIC_DisableIRQ(XBEE_UART_RECEIVE_EVENT_IRQN);
+    *packet = glove_packet;
+    glove_new = false;
     NVIC_EnableIRQ(XBEE_UART_RECEIVE_EVENT_IRQN);
     return true;
 }

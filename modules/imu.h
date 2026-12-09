@@ -2,15 +2,16 @@
 #define IMU_H
 
 /*
- * The glove's IMU (LSM303 accelerometer) read on the arm board for now: the
- * hand's roll (servo 2) and pitch (servo 3) from gravity. Later it moves to the
- * glove board, which sends the angles in the packet's roll and pitch instead
- * (library/track_packet.h); library/lsm303.c, hand_tilt.c and i2c_master.c go
- * with it. See context/imu.md.
+ * The glove's IMU (LSM303 accelerometer) wired to the arm board instead of the
+ * glove board, for testing: the hand's roll (servo 2) and pitch (servo 3) from
+ * gravity (APP_IMU). The work is in library/hand_imu.c, which the glove board
+ * uses too. See context/imu.md.
  *
  * DEMO=imu: imu_run(), the arm at home turning and tilting its hand with the
- * glove, no cameras or XBee. DEMO=track IMU=1: track_run() takes roll and pitch
- * from here instead of from the camera board.
+ * glove, no cameras. ORIENT=glove (APP_ORIENT_GLOVE): roll and pitch from the
+ * glove board's packets over XBee; ORIENT=imu (APP_IMU): from the chip here.
+ * DEMO=track ORIENT=imu: track_run() takes roll and pitch from the chip here
+ * instead of from the glove's packets.
  */
 
 #include <stdbool.h>
@@ -21,8 +22,8 @@
    Without a chip, imu_poll() keeps looking. */
 void imu_init(void);
 
-/* Call often: reads the chip every IMU_PERIOD_MS, and handles a key typed in the
-   arm terminal (z, u, i). */
+/* Call often: reads the chip every HAND_IMU_PERIOD_MS, and handles a key typed in
+   the arm terminal (z, t, i). */
 void imu_poll(uint32_t now_ms);
 
 /* The hand's angles now. False until the chip has given a reading. */

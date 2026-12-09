@@ -12,18 +12,47 @@
 #include "glove_clock.h"
 #include "glove_track.h"
 #include "xbee.h"
+#if defined(GLOVE_IMU)
+#include <stdarg.h>
+#include "hand_imu.h"
+#include "i2c_master.h"
+/* The IMU mounting built in: the calibration/imu/ file flexsensor/Makefile
+   picks. It holds a #define IMU_MOUNT line. */
+#if defined(IMU_CALIBRATION_FILE)
+#include IMU_CALIBRATION_FILE
+static const char imu_start[] = "calibration/" IMU_CALIBRATION_FILE;
+#else
+static const char imu_start[] = "none";
+#endif
+#endif
 
 #define GLOVE_PERIOD_MS   50U   /* a finger packet every 50 ms */
 #define STATUS_PERIOD_MS 500U   /* a terminal line twice a second */
 #define ADC_PERIOD_MS      2U   /* sensors read about 25 times per packet and averaged */
 #define LINE_SIZE        600U   /* longest calibration line accepted from the terminal */
+/* IMU I2C clock. 100 kHz is safe on long glove wires; 400 kHz works on short ones. */
+#ifndef GLOVE_IMU_I2C_HZ
+#define GLOVE_IMU_I2C_HZ 100000U
+#endif
 
 /* Where the calibration in use at startup came from. */
 #if defined(FLEX_CALIBRATION_FILE)
 static const char start_calibration[] = "calibration/" FLEX_CALIBRATION_FILE;
-#else
+#elif defined(FLEX_CALIBRATION)
 static const char start_calibration[] = "the built-in calibration";
+#else
+static const char start_calibration[] = "none";
 #endif
+
+/* Startup with a built-in calibration: following starts this long after the
+   banner, so that scripts/glove-terminal.py can first send a newer saved
+   calibration (it reads the "Built-in calibration:" line). Any key but the
+   IMU's before then cancels it: a loaded calibration follows by itself, s stays
+   stopped, Enter follows now. */
+#ifndef GLOVE_START_WAIT_MS
+#define GLOVE_START_WAIT_MS 1000U
+#endif
+static bool follow_pending;
 
 static const char *const finger_name[GLOVE_FINGERS] = { "thumb", "index", "middle", "ring", "pinky" };
 static const char *const finger_words[GLOVE_FINGERS] = {
@@ -89,6 +118,34 @@ int _write(int file, char *ptr, int len)
     }
     return len;
 }
+
+#if defined(GLOVE_IMU)
+/* The IMU's messages (library/hand_imu.c), through printf. */
+static void imu_print(const char *format, ...)
+{
+    char text[200];
+    va_list args;
+    va_start(args, format);
+    vsnprintf(text, sizeof(text), format, args);
+    va_end(args);
+    printf("%s", text);
+}
+
+/* The hand's roll and pitch for the arm board, in the packet the hand board
+   also gets (library/finger_packet.h). Roll is left out with the fingers too
+   steep to tell it; both are left out with no IMU reading. */
+static void add_orientation(finger_packet_t *packet)
+{
+    tilt_angles_t hand;
+    if (!hand_imu_angles(&hand)) return;
+    packet->pitch_ddeg = (int16_t)lroundf(10.0f * hand.pitch_deg);
+    packet->valid |= FINGER_PKT_PITCH;
+    if (hand.roll_ok) {
+        packet->roll_ddeg = (int16_t)lroundf(10.0f * hand.roll_deg);
+        packet->valid |= FINGER_PKT_ROLL;
+    }
+}
+#endif
 
 static void print_pose(const glove_state_t *s)
 {
@@ -196,6 +253,12 @@ static void print_status(const glove_state_t *s, const float reading[GLOVE_FINGE
         if ((at_zero | at_full) & (1U << f))
             printf(" [%s read %s: loose wire?]", finger_name[f], (at_zero & (1U << f)) ? "0" : "4095");
     }
+#if defined(GLOVE_IMU)
+    tilt_angles_t hand;
+    if (!hand_imu_angles(&hand)) printf(" | no IMU");
+    else if (hand.roll_ok) printf(" | roll %.0f pitch %.0f", (double)hand.roll_deg, (double)hand.pitch_deg);
+    else printf(" | roll -- pitch %.0f", (double)hand.pitch_deg);
+#endif
 
     if (s->mode == GLOVE_CALIBRATING) {
         const unsigned one = single_finger(s);
@@ -234,6 +297,21 @@ static void print_fingers(uint8_t bits)
    scripts/glove-terminal.py). Once loaded, the hand follows it. */
 static void handle_line(glove_state_t *state, const char *line, bool too_long)
 {
+#if defined(GLOVE_IMU)
+    /* An IMU calibration (the glove terminal sends the newest saved one at
+       startup): the fingers are not affected, nor the wait to follow. */
+    if (strncmp(line, HAND_IMU_LINE, strlen(HAND_IMU_LINE)) == 0) {
+        float mount[9];
+        if (too_long || !hand_imu_parse_mount(line, mount)) {
+            printf("\nNot loaded: that is not a complete IMU calibration line. The IMU mounting stays.\n");
+            return;
+        }
+        hand_imu_set_mount(mount, "a calibration sent by the glove terminal");
+        printf("\nIMU calibration loaded.\n");
+        return;
+    }
+#endif
+    follow_pending = false;
     flex_model_t model[GLOVE_FINGERS];
     if (too_long || !glove_parse_calibration(line, model)) {
         printf("\nNot loaded: that is not a complete calibration line. The calibration in use stays.\n");
@@ -269,6 +347,10 @@ static void handle_keys(glove_state_t *state)
             }
             continue;
         }
+#if defined(GLOVE_IMU)
+        if (hand_imu_key(key)) continue;    /* z, t, i */
+#endif
+        if (key != '#') follow_pending = false;    /* a line: handle_line decides */
         if (key == '#') {
             in_line = true;
             too_long = false;
@@ -378,12 +460,35 @@ void glove_run(void)
 
     printf("\nGlove: 5 flex sensors (P14.0..P14.4: thumb, index, middle, ring, pinky), finger packets "
            "over XBee every %u ms\n", GLOVE_PERIOD_MS);
-    if (glove_follow(&state)) {
-        /* Calibrated at startup: follow right away. */
+#if defined(GLOVE_IMU)
+    i2c_master_init(GLOVE_IMU_I2C_HZ);
+    printf("IMU on SDA P0.5 and SCL P0.11: the hand's roll and pitch go to the arm board in the same packets\n");
+#ifdef IMU_MOUNT
+    static const float imu_mount[9] = IMU_MOUNT;
+#else
+    static const float *const imu_mount = 0;
+#endif
+    const hand_imu_config_t imu = {
+        { i2c_master_write, i2c_master_read, 0 }, imu_print, imu_mount, imu_start,
+        "The glove terminal saves it as a new file in calibration/imu/; the glove starts with the most recent:"
+    };
+    hand_imu_init(&imu, glove_clock_ms());
+#endif
+    /* scripts/glove-terminal.py reads this line, and sends the newest saved
+       calibration if it is another */
+    printf("Built-in calibration: %s\n", start_calibration);
+#if defined(GLOVE_IMU)
+    printf("Built-in IMU calibration: %s\n", imu_start);     /* the same, for calibration/imu/ */
+#endif
+    uint32_t follow_at = glove_clock_ms() + GLOVE_START_WAIT_MS;
+    if (glove_calibrated(&state) != 0U) {
+        /* Calibrated at startup: follow after a moment, without Enter */
+        follow_pending = true;
         printf("Calibration %s (", start_calibration);
         print_fingers(glove_calibrated(&state));
-        printf("): following, the hand copies your fingers. s = stop, Enter = follow again, c = calibrate "
-               "again, 1-5 = calibrate one finger (1 thumb .. 5 pinky), u = drop the calibration\n\n");
+        printf("): following in %u s, unless the glove terminal sends a newer saved calibration first. "
+               "s = stop, Enter = follow now, c = calibrate again, 1-5 = calibrate one finger (1 thumb .. "
+               "5 pinky), u = drop the calibration\n\n", (unsigned)((GLOVE_START_WAIT_MS + 999U) / 1000U));
     } else {
 #if defined(FLEX_CALIBRATION) || defined(FLEX_CALIBRATION_FILE)
         printf("Not calibrated: %s has no calibrated finger.", start_calibration);
@@ -405,6 +510,13 @@ void glove_run(void)
 
     for (;;) {
         uint32_t now = glove_clock_ms();
+#if defined(GLOVE_IMU)
+        hand_imu_poll(now);     /* reads the IMU every 10 ms (under 1 ms each) */
+#endif
+        if (follow_pending && (int32_t)(now - follow_at) >= 0) {
+            follow_pending = false;
+            if (glove_follow(&state)) printf("\nFollowing: the hand copies your fingers. s = stop\n");
+        }
         if ((int32_t)(now - next_read) >= 0) {
             next_read = now + ADC_PERIOD_MS;
             uint32_t raw[GLOVE_FINGERS];
@@ -436,6 +548,9 @@ void glove_run(void)
         finger_packet_t packet = { .seq = seq++ };
         glove_event_t event = glove_update(&state, reading, fresh, wire_off, &packet);
         wire_off = 0;
+#if defined(GLOVE_IMU)
+        add_orientation(&packet);
+#endif
         uint8_t bytes[FINGER_PKT_SIZE];
         size_t len = finger_packet_encode(&packet, bytes);
         while (!xbee_send(bytes, len)) {}

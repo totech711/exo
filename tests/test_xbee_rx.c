@@ -95,6 +95,30 @@ int main(void)
         assert(!xbee_get_position(&got));
     }
 
+    /* Glove packets broadcast between the camera board's: each parser takes its
+       own and skips the other's bytes, and the report counts glove packets. */
+    finger_packet_t glove = { .seq = 9, .valid = FINGER_ALL_VALID | FINGER_PKT_ROLL | FINGER_PKT_PITCH,
+                              .closure = { 0, 250, 500, 750, 1000 }, .roll_ddeg = -305, .pitch_ddeg = 412 };
+    finger_packet_t got_glove;
+    uint8_t glove_bytes[FINGER_PKT_SIZE];
+    assert(!xbee_get_glove(&got_glove));
+    for (unsigned round = 0; round < 3U; round++) {
+        glove.seq = (uint8_t)(9U + round);
+        const size_t glove_size = finger_packet_encode(&glove, glove_bytes);
+        assert(glove_size == FINGER_PKT_SIZE);
+        for (size_t i = 0; i < glove_size; i++) { receive(glove_bytes[i]); }
+        const size_t size = track_packet_encode(&second, packet);
+        for (size_t i = 0; i < size; i++) { receive(packet[i]); }
+    }
+    xbee_get_report(&report);
+    assert(report.glove_packets == 3U && report.bytes == 3U * (FINGER_PKT_SIZE + TRACK_PKT_POSITION_SIZE));
+    assert(xbee_get_glove(&got_glove) && !xbee_get_glove(&got_glove) && got_glove.seq == 11U);
+    assert(got_glove.valid == glove.valid && got_glove.roll_ddeg == -305 && got_glove.pitch_ddeg == 412);
+    assert(got_glove.closure[3] == 750U);
+    assert(xbee_get_position(&got) && got.seq == second.seq && got.x_mm == second.x_mm && !xbee_get_position(&got));
+    xbee_get_report(&report);
+    assert(report.glove_packets == 0U && report.bytes == 0U);
+
     /* Bytes held back while the main loop copies data are all read afterwards. */
     NVIC_DisableIRQ(XBEE_UART_RECEIVE_EVENT_IRQN);
     receive(0x11);
@@ -105,6 +129,7 @@ int main(void)
     xbee_get_report(&report);
     assert(report.bytes == 0U && report.count == 0U);
 
-    printf("PASS: arm receiver empties its buffer, so packets complete on their last byte\n");
+    printf("PASS: arm receiver empties its buffer, so packets complete on their last byte; glove and camera "
+           "packets on one link\n");
     return 0;
 }

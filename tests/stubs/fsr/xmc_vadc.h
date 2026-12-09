@@ -30,6 +30,7 @@ typedef enum {
 typedef enum { XMC_VADC_BOUNDARY_SELECT_LOWER_BOUND = 0U, XMC_VADC_BOUNDARY_SELECT_UPPER_BOUND = 2U } XMC_VADC_BOUNDARY_SELECT_t;
 
 void XMC_VADC_GLOBAL_SetBoundaries(VADC_GLOBAL_TypeDef *global, uint32_t boundary0, uint32_t boundary1);
+void XMC_VADC_GROUP_SetBoundaries(VADC_G_TypeDef *group, uint32_t boundary0, uint32_t boundary1);
 void XMC_VADC_GROUP_ChannelSetBoundarySelection(VADC_G_TypeDef *group, uint32_t ch,
                                                 XMC_VADC_BOUNDARY_SELECT_t which,
                                                 XMC_VADC_CHANNEL_BOUNDARY_t selection);

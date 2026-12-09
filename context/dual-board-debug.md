@@ -85,7 +85,9 @@ probe before starting the paired launch.
 
 [Hand tracking](hand-tracking-markers.md): hand position (INFO1), and with the
 camera calibration, the hand's roll (servo 2) and pitch (servo 3). See
-**Hand orientation** below.
+**Hand orientation** below. Since December 9, 2026 the arm takes roll and pitch
+from the glove's IMU by default (`ORIENT ?= glove`); build it with
+`ORIENT=camera` to use the wrist band ([glove IMU](imu.md)).
 
 **Wiring.** Each board has an XBee on USIC2 channel 0 at 9600 baud, 8N1:
 camera board TX on **P5.0**, arm board RX on **P5.1** (P5.0 is its TX, unused).

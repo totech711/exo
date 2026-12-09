@@ -77,9 +77,12 @@ and choose `exo.local.code-workspace`.
 1. Set `DEMO ?= hand`, `DEMO ?= arm`, `DEMO ?= ik`, `DEMO ?= sweep` or `DEMO ?= imu` in
    `Makefile` and save it. `sweep` moves the arm along a smooth test path with the tracking steps
    ([details](dual-board-debug.md#sweep-test-is-the-vibration-from-the-steps)).
-   `imu` turns and tilts the arm's hand with the glove's LSM303 (SDA P0.5, SCL P0.11).
-   `IMU ?= 1` with `DEMO ?= track` takes roll and pitch from it instead of the
-   camera board ([details](imu.md)).
+   `imu` keeps the arm at home and turns and tilts its hand with the glove's roll and pitch, no
+   cameras: from the glove board's packets (`ORIENT=glove`, the default) or an LSM303 wired to the
+   arm board (`ORIENT=imu`, SDA P0.5, SCL P0.11).
+   With `DEMO ?= track`, `ORIENT ?= glove` (the default) takes roll and pitch from
+   the glove board's packets, `camera` from the wrist band, `imu` from an LSM303
+   on the arm board ([details](imu.md)).
 2. For the hand, set `HAND_DURATION_MS` (for example, `2000`). For the arm, set
    the intended `ARM_SERVO_ID`, distinct verified A/B positions, and duration.
 3. The fingertip force sensors run alongside every demo except `rob` and light
@@ -201,15 +204,18 @@ See [two-board debugging](dual-board-debug.md) for the full tracking test.
 For the hand and glove (`python3 scripts/setup-dual-debug.py --pair glove`, then
 **Exo: Hand + Glove**), open one terminal tab per board. Calibrate and follow from
 the glove terminal (**c**, Enter at each pose, then Enter). See
-[glove calibration](glove-calibration.md).
+[glove calibration](glove-calibration.md). The glove's IMU calibrates from the
+same terminal: **z** with the hand flat, palm down (**t** only for a chip that
+is turned; [details](imu.md)). Both are saved, in `calibration/glove/` and
+`calibration/imu/`, and every glove build uses the most recent of each.
 
-Glove board (probe 591215248), with the terminal that saves every calibration
+Glove board (probe 591215290), with the terminal that saves every calibration
 as a new file in `calibration/glove/` and loads a saved one with **l** (quit it
-with Ctrl+C). The glove starts following `calibration/glove/main.h` without
+with Ctrl+C). The glove starts following the most recent file there without
 Enter; see [saved calibrations](glove-calibration.md#saved-calibrations):
 
 ```sh
-lsof -t /dev/cu.usbmodem0005912152481 | xargs kill; sleep 1; python3 scripts/glove-terminal.py
+lsof -t /dev/cu.usbmodem0005912152901 | xargs kill; sleep 1; python3 scripts/glove-terminal.py
 ```
 
 Hand board (probe 591215224, built from the root project with `DEMO=fingers`):
@@ -217,6 +223,16 @@ Hand board (probe 591215224, built from the root project with `DEMO=fingers`):
 ```sh
 lsof -t /dev/cu.usbmodem0005912152241 | xargs kill; sleep 1; screen /dev/cu.usbmodem0005912152241 115200
 ```
+
+### Arm and glove boards
+
+After calibrating with the hand, plug in the arm (probe 591215250) and the glove,
+run `python3 scripts/setup-dual-debug.py --pair arm-glove` once, then open
+`exo.arm-glove.local.code-workspace` and select **Exo: Arm + Glove**. One F5
+builds and flashes the arm with `DEMO=track` (roll and pitch from the glove's
+IMU) and the glove with its most recent finger and IMU calibrations. Use the
+glove terminal above for the glove; the arm terminal is its usual port,
+`/dev/cu.usbmodem0005912152501`.
 
 ## Launch notes
 

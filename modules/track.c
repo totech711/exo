@@ -38,6 +38,12 @@
 #ifndef TRACK_ORIENT_DEADBAND_DEG
 #define TRACK_ORIENT_DEADBAND_DEG 2
 #endif
+/* DEMO=track ORIENT=glove: after this long without a glove packet, say so (the
+   hand keeps its last roll and pitch). */
+#ifndef TRACK_GLOVE_HOLD_MS
+#define TRACK_GLOVE_HOLD_MS 1000U
+#endif
+#define GLOVE_START_MS 3000U    /* say so if no glove packet has come by then */
 /* Hold after this long without a valid packet, instead of moving to an old target. */
 #ifndef TRACK_LINK_HOLD_MS
 #define TRACK_LINK_HOLD_MS 250
@@ -64,6 +70,17 @@
 #define TRACK_STATUS_REPEAT_MS 5000U
 #endif
 
+/* With roll and pitch from the glove (or an IMU on this board), the hand keeps
+   turning and tilting while the arm holds its position: the band out of view
+   or out of range, s pressed in the camera terminal, or no camera packets. */
+#if defined(APP_ORIENT_GLOVE) || defined(APP_IMU)
+#define TURN_WHILE_HOLDING 1
+#define HOLDING "holding the position"
+#else
+#define TURN_WHILE_HOLDING 0
+#define HOLDING "holding"
+#endif
+
 typedef enum {
     WAITING,            /* no packet to act on yet */
     NOT_FOLLOWING,
@@ -78,7 +95,7 @@ static bool printed;        /* print() was called; the loop notes when */
 static void print(const char *format, ...)
 {
     printed = true;
-    char buffer[120];
+    char buffer[256];       /* longer is cut off */
     va_list args;
     va_start(args, format);
     vsnprintf(buffer, sizeof(buffer), format, args);
@@ -97,11 +114,48 @@ static void print_link_problem(void)
         print("no packets, holding: 0 bytes received (check XBee power, wiring and pairing)\n");
         return;
     }
+    if (report.glove_packets > 0U) {
+        print("no camera packets, holding: %lu glove packets arrive, but nothing from the camera board (is "
+              "it on, and its XBee sending to this one?)\n", (unsigned long)report.glove_packets);
+        return;
+    }
     print("no packets, holding: %lu bytes received but none valid (check baud and source), last:",
           (unsigned long)report.bytes);
     for (unsigned i = 0; i < report.count; ++i) { print(" %02X", report.last[i]); }
     print("\n");
 }
+
+#if defined(APP_ORIENT_GLOVE)
+/* What the glove's packets say, for the status lines. */
+typedef struct {
+    bool seen, lost, turns;         /* a packet came; none for a while; the last had roll or pitch */
+    bool roll_ok, pitch_ok;         /* in the newest packet */
+    int16_t roll_ddeg, pitch_ddeg;
+    uint32_t last;                  /* when the newest came */
+} glove_view_t;
+static glove_view_t glove;
+
+/* Ends a status line with the glove's roll and pitch:
+   " | glove roll 12 pitch -3", " | glove roll -- pitch 70" (fingers too steep),
+   " | glove: no IMU reading" or " | no glove packets". */
+static void end_line(void)
+{
+    if (!glove.seen || glove.lost) {
+        print(" | no glove packets\n");
+    } else if (!glove.roll_ok && !glove.pitch_ok) {
+        print(" | glove: no IMU reading\n");
+    } else {
+        print(" | glove roll ");
+        if (glove.roll_ok) { print("%ld", lroundf((float)glove.roll_ddeg / 10.0f)); }
+        else { print("--"); }
+        print(" pitch ");
+        if (glove.pitch_ok) { print("%ld\n", lroundf((float)glove.pitch_ddeg / 10.0f)); }
+        else { print("--\n"); }
+    }
+}
+#else
+static void end_line(void) { print("\n"); }
+#endif
 
 static void print_status(status_t status, uint8_t flags)
 {
@@ -109,22 +163,27 @@ static void print_status(status_t status, uint8_t flags)
     case WAITING:
         break;
     case NOT_FOLLOWING:
-        print("not following; holding (camera A: %s, camera B: %s)\n",
+        print("not following; " HOLDING " (camera A: %s, camera B: %s)",
               (flags & TRACK_POS_CAM_A) ? "ball" : "no ball",
               (flags & TRACK_POS_CAM_B) ? "ball" : "no ball");
+        end_line();
         print("  see the camera terminal; press Enter there if it asks for the origin\n");
         break;
     case OUT_OF_RANGE:
-        print("target outside the tracking range; holding\n");
+        print("target outside the tracking range; " HOLDING);
+        end_line();
         break;
     case LINK_PAUSED:
-        print("no packet for %u ms; holding\n", (unsigned)TRACK_LINK_HOLD_MS);
+        print("no packet for %u ms; " HOLDING, (unsigned)TRACK_LINK_HOLD_MS);
+        end_line();
         break;
     case REJECTED:
-        print("target rejected; holding until it changes\n");
+        print("target rejected; holding until it changes");
+        end_line();
         break;
     case FOLLOWING:
-        print("following the ball\n");
+        print("following the ball");
+        end_line();
         break;
     }
 }
@@ -145,6 +204,12 @@ void track_run(void)
 #if defined(APP_IMU)
     print("Roll and pitch come from the glove IMU on this board, not from the camera board\n");
     imu_init();
+#elif defined(APP_ORIENT_GLOVE)
+    print("Roll and pitch come from the glove's IMU, in the glove board's finger packets\n");
+    glove = (glove_view_t){ .last = arm_clock_ms() };
+#endif
+#if TURN_WHILE_HOLDING
+    print("While the arm holds its position, the hand still turns and tilts\n");
 #endif
 
     /* There is no queue: only the newest target is kept. */
@@ -152,7 +217,7 @@ void track_run(void)
     /* The hand's roll (servo 2) and pitch (servo 3) from level and palm down:
        the last ones sent, kept while packets leave them out. */
     float roll = 0.0f, pitch = 0.0f;
-    bool oriented = false;      /* the camera board has sent roll or pitch */
+    bool oriented = false;      /* roll or pitch has been received */
     bool have_target = false;
     bool moving = false;        /* not at the target yet */
     bool rejected = false;      /* IK refused this target */
@@ -167,6 +232,12 @@ void track_run(void)
     uint32_t last_output = now;     /* the last message of any kind */
     printed = false;
     uint32_t last_step = now - TRACK_STEP_MS;
+#if TURN_WHILE_HOLDING
+    bool held = false;          /* holding, and where the arm is is known */
+    bool turn = false;          /* holding: the hand may not be at roll and pitch yet */
+    bool turn_refused = false;
+    float hold_x = 0.0f, hold_y = 0.0f, hold_z = 0.0f;
+#endif
 
     for (;;)
     {
@@ -200,7 +271,7 @@ void track_run(void)
                     moving = true;
                     rejected = false;
                 }
-#if !defined(APP_IMU)
+#if !defined(APP_IMU) && !defined(APP_ORIENT_GLOVE)
                 const float new_roll = (p.flags & TRACK_POS_ROLL) ? (float)p.roll_ddeg / 10.0f : roll;
                 const float new_pitch = (p.flags & TRACK_POS_PITCH) ? (float)p.pitch_ddeg / 10.0f : pitch;
                 if (fabsf(new_roll - roll) >= (float)TRACK_ORIENT_DEADBAND_DEG ||
@@ -223,17 +294,63 @@ void track_run(void)
             }
         }
 
+#if defined(APP_ORIENT_GLOVE)
+        /* The hand's roll and pitch from the glove's packets, with the same
+           deadband. Without them the hand keeps its last roll and pitch. */
+        finger_packet_t g;
+        if (xbee_get_glove(&g)) {
+            const bool turns = (g.valid & (FINGER_PKT_ROLL | FINGER_PKT_PITCH)) != 0U;
+            if (!glove.seen || glove.lost || turns != glove.turns) {
+                print(turns ? "glove packets with roll and pitch received\n"
+                            : "glove packets received, but without roll and pitch (no IMU reading); holding "
+                              "the hand's turn\n");
+            }
+            glove.seen = true;
+            glove.lost = false;
+            glove.turns = turns;
+            glove.last = now;
+            glove.roll_ok = (g.valid & FINGER_PKT_ROLL) != 0U;
+            glove.pitch_ok = (g.valid & FINGER_PKT_PITCH) != 0U;
+            glove.roll_ddeg = g.roll_ddeg;
+            glove.pitch_ddeg = g.pitch_ddeg;
+            const float new_roll = glove.roll_ok ? (float)(IMU_ROLL_SIGN) * (float)g.roll_ddeg / 10.0f : roll;
+            const float new_pitch = glove.pitch_ok ? (float)g.pitch_ddeg / 10.0f : pitch;
+            if (fabsf(new_roll - roll) >= (float)TRACK_ORIENT_DEADBAND_DEG ||
+                fabsf(new_pitch - pitch) >= (float)TRACK_ORIENT_DEADBAND_DEG) {
+                roll = new_roll;
+                pitch = new_pitch;
+                oriented = true;
+                turn = true;
+                turn_refused = false;
+                if (have_target) {
+                    moving = true;
+                    rejected = false;
+                }
+            }
+        } else if (!glove.lost && now - glove.last >= (glove.seen ? TRACK_GLOVE_HOLD_MS : GLOVE_START_MS)) {
+            glove.lost = true;
+            if (glove.seen) {
+                print("no glove packets for %u ms; holding the hand's roll and pitch\n", (unsigned)TRACK_GLOVE_HOLD_MS);
+            } else {
+                print("no glove packets yet, so the hand stays level (is the glove board on, its XBee "
+                      "broadcasting? ORIENT=camera uses the wrist band instead)\n");
+            }
+        }
+#endif
+
 #if defined(APP_IMU)
         /* The hand's roll and pitch from the glove IMU, with the same deadband. */
         imu_poll(now);
         tilt_angles_t hand;
         if (imu_angles(&hand)) {
-            const float new_roll = hand.roll_ok ? hand.roll_deg : roll;
+            const float new_roll = hand.roll_ok ? (float)(IMU_ROLL_SIGN) * hand.roll_deg : roll;
             if (fabsf(new_roll - roll) >= (float)TRACK_ORIENT_DEADBAND_DEG ||
                 fabsf(hand.pitch_deg - pitch) >= (float)TRACK_ORIENT_DEADBAND_DEG) {
                 roll = new_roll;
                 pitch = hand.pitch_deg;
                 oriented = true;
+                turn = true;
+                turn_refused = false;
                 if (have_target) {
                     moving = true;
                     rejected = false;
@@ -243,6 +360,38 @@ void track_run(void)
 #endif
 
         bool stepped = false;
+#if TURN_WHILE_HOLDING
+        /* Holding: the arm stays where it is (not where it was going), and
+           only the hand turns and tilts. */
+        const bool holding = status == NOT_FOLLOWING || status == OUT_OF_RANGE || status == LINK_PAUSED;
+        if (!holding) {
+            held = false;
+        } else if (!held && ik_position(&hold_x, &hold_y, &hold_z)) {
+            held = true;
+            turn = true;
+            turn_refused = false;
+        }
+        const bool turn_due = holding && held && turn;
+        if (turn_due && now - last_step >= TRACK_STEP_MS) {
+            switch (ik_step_to_pose(hold_x, hold_y, hold_z, roll, pitch, TRACK_STEP_MS,
+                                    TRACK_STEP_MS + TRACK_STEP_OVERLAP_MS)) {
+            case IK_STEP_MOVING:
+                last_step = now;
+                stepped = unreported = true;
+                break;
+            case IK_STEP_ARRIVED:
+                turn = false;
+                break;
+            default:
+                turn = false;
+                if (!turn_refused) { print("the arm refused that roll and pitch here; holding the hand\n"); }
+                turn_refused = true;
+                break;
+            }
+        }
+#else
+        const bool turn_due = false;
+#endif
         if (status == FOLLOWING && moving && now - last_step >= TRACK_STEP_MS) {
             switch (ik_step_to_pose(x, y, z, roll, pitch, TRACK_STEP_MS, TRACK_STEP_MS + TRACK_STEP_OVERLAP_MS)) {
             case IK_STEP_MOVING:
@@ -282,13 +431,21 @@ void track_run(void)
 
         /* Print movement only right after a step or when no step is due, so it
            does not delay the next one. */
-        bool step_due = status == FOLLOWING && moving;
+        bool step_due = (status == FOLLOWING && moving) || turn_due;
         if (unreported && now - last_report >= REPORT_MS && (stepped || !step_due)) {
             uint32_t elapsed = now - last_report;
-            print("target %d %d %d mm", (int)x, (int)y, (int)z);
+            const char *state = !moving ? "there" : status == FOLLOWING ? "moving" : "holding";
+#if TURN_WHILE_HOLDING
+            if (held) {
+                /* Where it holds, not where it was going */
+                print("holding at %ld %ld %ld mm", lroundf(hold_x), lroundf(hold_y), lroundf(hold_z));
+                state = turn_due ? "turning the hand" : "hand there";
+            } else
+#endif
+            { print("target %d %d %d mm", (int)x, (int)y, (int)z); }
             if (oriented) { print(", roll %ld pitch %ld", lroundf(roll), lroundf(pitch)); }
-            print(", %s, %lu packets/s\n", !moving ? "there" : status == FOLLOWING ? "moving" : "holding",
-                  (unsigned long)((packets * 1000U + elapsed / 2U) / elapsed));
+            print(", %s, %lu packets/s", state, (unsigned long)((packets * 1000U + elapsed / 2U) / elapsed));
+            end_line();
             ik_print_position();
             unreported = false;
             last_report = now;

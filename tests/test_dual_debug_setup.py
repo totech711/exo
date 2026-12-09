@@ -16,6 +16,8 @@ PAIRS = [
      "/exo-camera.elf", "DEMO=track", None, ("591215224", "591214369")),
     ("glove", "flexsensor", "Exo: Hand board (JLink)", "Exo: Glove board (JLink)", "Exo: Hand + Glove",
      "/mtb-example-xmc-empty-app.elf", "DEMO=fingers", "DEMO=glove", ("591215224", "591215250")),
+    ("arm-glove", "flexsensor", "Exo: Arm board (JLink)", "Exo: Glove board (JLink)", "Exo: Arm + Glove",
+     "/mtb-example-xmc-empty-app.elf", "DEMO=track", "DEMO=glove", ("591215250", "591215290")),
 ]
 
 
@@ -25,7 +27,7 @@ class DualDebugTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name) / "exo"
         for _, project, *_ in PAIRS:
-            (self.root / project).mkdir(parents=True)
+            (self.root / project).mkdir(parents=True, exist_ok=True)
             (self.root / project / "Makefile").touch()
         (self.root / "Makefile").touch()
         self.workspace = json.loads((ROOT / "scripts/workspace-template.json").read_text())

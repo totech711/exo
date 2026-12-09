@@ -3,8 +3,9 @@
    test checks the contact state and the LEDs.
 
    Each channel's band runs from the group's lower boundary (0) to its selected
-   upper boundary: the group's (400, contact) or global boundary 0 (the release
-   threshold). OUTBOUND raises an event above the band, INBOUND inside it. */
+   upper boundary: the group's (FSR_CONTACT_COUNTS, which fsr_init() sets in
+   place of design.modus's 400) or global boundary 0 (the release threshold).
+   OUTBOUND raises an event above the band, INBOUND inside it. */
 #include "fsr.h"
 #include "cybsp.h"
 #include "xmc_vadc.h"
@@ -12,7 +13,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-#define CONTACT VADC_G0_UPPER_BOUND_VALUE
+#define CONTACT FSR_CONTACT_COUNTS
 #define RELEASE FSR_RELEASE_COUNTS
 #define BETWEEN ((CONTACT + RELEASE) / 2U)
 
@@ -22,6 +23,7 @@ VADC_GLOBAL_TypeDef test_vadc;
 static XMC_VADC_CHANNEL_EVGEN_t criteria[8];
 static XMC_VADC_CHANNEL_BOUNDARY_t upper[8];
 static uint32_t global_bound[2] = {0U, 0U};
+static uint32_t group_bound[2] = {VADC_G0_LOWER_BOUND_VALUE, VADC_G0_UPPER_BOUND_VALUE};    /* as design.modus starts it */
 static int node[8];
 static uint32_t asserted;
 static bool led[10];
@@ -44,6 +46,12 @@ void XMC_VADC_GLOBAL_SetBoundaries(VADC_GLOBAL_TypeDef *global, uint32_t boundar
     CHECK(global == VADC);
     global_bound[0] = boundary0;
     global_bound[1] = boundary1;
+}
+void XMC_VADC_GROUP_SetBoundaries(VADC_G_TypeDef *group, uint32_t boundary0, uint32_t boundary1)
+{
+    CHECK(group == VADC_G0 && !irq_enabled);
+    group_bound[0] = boundary0;
+    group_bound[1] = boundary1;
 }
 void XMC_VADC_GROUP_ChannelSetBoundarySelection(VADC_G_TypeDef *group, uint32_t ch,
                                                 XMC_VADC_BOUNDARY_SELECT_t which,
@@ -78,8 +86,8 @@ void XMC_VADC_GROUP_ChannelClearEvent(VADC_G_TypeDef *group, uint32_t ch)
 static uint32_t upper_value(unsigned ch)
 {
     switch (upper[ch]) {
-    case XMC_VADC_CHANNEL_BOUNDARY_GROUP_BOUND0: return 0U;
-    case XMC_VADC_CHANNEL_BOUNDARY_GROUP_BOUND1: return CONTACT;
+    case XMC_VADC_CHANNEL_BOUNDARY_GROUP_BOUND0: return group_bound[0];
+    case XMC_VADC_CHANNEL_BOUNDARY_GROUP_BOUND1: return group_bound[1];
     case XMC_VADC_CHANNEL_BOUNDARY_GLOBAL_BOUND0: return global_bound[0];
     case XMC_VADC_CHANNEL_BOUNDARY_GLOBAL_BOUND1: return global_bound[1];
     }
@@ -125,7 +133,7 @@ static void expect(fsr_state_t state, uint8_t count, uint8_t mask, bool led1, bo
 int main(void)
 {
     for (unsigned ch = 0; ch < 8U; ++ch) {
-        /* As design.modus starts them: wait for contact against the group's 400. */
+        /* As design.modus starts them: wait for contact against the group's upper boundary. */
         criteria[ch] = XMC_VADC_CHANNEL_EVGEN_OUTBOUND;
         upper[ch] = XMC_VADC_CHANNEL_BOUNDARY_GROUP_BOUND1;
         node[ch] = -1;
@@ -133,6 +141,7 @@ int main(void)
 
     fsr_init();
     CHECK(global_bound[0] == RELEASE && RELEASE < CONTACT);
+    CHECK(group_bound[0] == 0U && group_bound[1] == CONTACT);   /* design.modus's 400 replaced */
     CHECK(node[0] == XMC_VADC_SR_GROUP_SR0 && node[1] == XMC_VADC_SR_GROUP_SR0 && node[2] == XMC_VADC_SR_GROUP_SR0);
     CHECK(node[3] == -1);
     CHECK(irq_enabled && irq_priority == 1U && scan_started == 1);
@@ -146,8 +155,8 @@ int main(void)
     CHECK(interrupts == 1);
     expect(FSR_CONTACT_MADE, 1, 1, true, false);
 
-    /* Hovering around 400, or anywhere above the release threshold, stays in
-       contact without another interrupt. */
+    /* Hovering around the contact threshold, or anywhere above the release
+       threshold, stays in contact without another interrupt. */
     for (unsigned i = 0; i < 100U; ++i) {
         scan(i % 2U ? CONTACT - 5U : CONTACT + 5U, 0, 0);
         scan(BETWEEN, 0, 0);
@@ -160,7 +169,8 @@ int main(void)
     CHECK(interrupts == 2);
     expect(FSR_NO_CONTACT, 0, 0, false, false);
 
-    /* Released: back above the release threshold isn't contact until past 400. */
+    /* Released: back above the release threshold isn't contact until past the
+       contact threshold. */
     for (unsigned i = 0; i < 100U; ++i) {
         scan(i % 2U ? RELEASE - 5U : RELEASE + 5U, BETWEEN, CONTACT);
     }

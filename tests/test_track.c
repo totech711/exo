@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "modules/arm_clock.h"
+#include "modules/arm_config.h"
 #include "modules/ik.h"
 #include "modules/track.h"
 #include "modules/xbee.h"
@@ -19,6 +20,16 @@ XMC_USIC_CH_t test_uart;
 XMC_USIC_CH_t test_terminal_uart;
 
 #define VALID (TRACK_POS_VALID | TRACK_POS_CAM_A | TRACK_POS_CAM_B)
+/* The arm's roll for the glove's (ORIENT=glove): IMU_ROLL_SIGN times it. */
+#define ARM_ROLL(glove_deg) ((float)(IMU_ROLL_SIGN) * (glove_deg))
+/* ORIENT=glove ends each status line with the glove's roll and pitch. */
+#if defined(APP_ORIENT_GLOVE)
+#define GLOVE_END " | no glove packets"
+#define HOLDING "holding the position"     /* the hand still turns */
+#else
+#define GLOVE_END ""
+#define HOLDING "holding"
+#endif
 #define HOME TRACK_HOME_X_MM, TRACK_HOME_Y_MM, TRACK_HOME_Z_MM
 #define STEP 50U
 #define OVERLAP 40U
@@ -72,11 +83,34 @@ uint32_t arm_clock_ms(void)
 void xbee_rx_init(void) {}
 void XMC_Delay(uint32_t milliseconds) { assert(sweep_mode); tick(milliseconds); }
 
+static bool glove_reports;     /* the link warning sees glove packets */
+
 void xbee_get_report(xbee_report_t *report)
 {
     *report = (xbee_report_t){ 0 };
+    if (glove_reports) {
+        *report = (xbee_report_t){ .bytes = 264, .glove_packets = 12 };
+        return;
+    }
     if (now == delivered_at) { return; }     /* only restarting the count */
-    if (++reports == 2U) { *report = (xbee_report_t){ 300, 3, { 0x00, 0xF8, 0xA5 } }; }
+    if (++reports == 2U) { *report = (xbee_report_t){ 300, 3, { 0x00, 0xF8, 0xA5 }, 0 }; }
+}
+
+/* Glove packets (ORIENT=glove): each due one replaces the one before, as in xbee.c. */
+typedef struct { uint32_t t; uint8_t valid; int16_t roll, pitch; } glove_event_t;
+static const glove_event_t *gloves;
+static size_t glove_count, next_glove;
+
+bool xbee_get_glove(finger_packet_t *packet)
+{
+    bool got = false;
+    while (next_glove < glove_count && gloves[next_glove].t <= now) {
+        const glove_event_t *g = &gloves[next_glove++];
+        *packet = (finger_packet_t){ .seq = (uint8_t)next_glove, .valid = g->valid,
+                                     .roll_ddeg = g->roll, .pitch_ddeg = g->pitch };
+        got = true;
+    }
+    return got;
 }
 
 /* Called once per loop: one millisecond passes. */
@@ -148,6 +182,15 @@ ik_step_t ik_step_to_xyz(float x, float y, float z, uint16_t period_ms, uint16_t
     return ik_step_to_pose(x, y, z, 0.0f, 0.0f, period_ms, move_ms);
 }
 
+bool ik_position(float *x, float *y, float *z)
+{
+    if (!pose_known) { return false; }
+    *x = (float)arm[0];
+    *y = (float)arm[1];
+    *z = (float)arm[2];
+    return true;
+}
+
 void ik_print_position(void) {}
 
 void XMC_UART_CH_Transmit(XMC_USIC_CH_t *uart, uint16_t data)
@@ -162,6 +205,7 @@ static void run(const event_t *list, size_t count, uint32_t until)
     events = list;
     event_count = count;
     next_event = 0;
+    next_glove = 0;
     now = 0;
     end = until;
     mailbox_full = false;
@@ -223,8 +267,8 @@ static void test_link_and_status(void)
     assert(strstr(output, "0 bytes received (check XBee power, wiring and pairing)"));
     assert(strstr(output, "300 bytes received but none valid (check baud and source), last: 00 F8 A5\r\n"));
     assert(strstr(output, "camera board packets received\r\n"
-                          "not following; holding (camera A: ball, camera B: no ball)\r\n"));
-    assert(strstr(output, "target outside the tracking range; holding"));
+                          "not following; " HOLDING " (camera A: ball, camera B: no ball)" GLOVE_END "\r\n"));
+    assert(strstr(output, "target outside the tracking range; " HOLDING));
     assert(count_text("following the ball") == 0U);
 }
 
@@ -330,7 +374,7 @@ static void test_hold(void)
     assert(steps(6000, 6320, NULL) >= 5U);
     assert(steps(6321, 7040, NULL) == 0U);
     assert(steps(7040, 9000, &last) > 0U && last->y == 80 && arm[1] == 80);
-    assert(strstr(output, "not following; holding (camera A: ball, camera B: ball)"));
+    assert(strstr(output, "not following; " HOLDING " (camera A: ball, camera B: ball)"));
 
     /* Link down: no step starts 250 ms or more after the last packet (6240).
        When it returns, the arm uses the new target, not the old one. */
@@ -340,7 +384,7 @@ static void test_hold(void)
     assert(steps(6240 + HOLD + 1U, 7040, NULL) == 0U);
     for (size_t i = 0; i < call_count; i++) { assert(calls[i].t < 7040U || calls[i].y == -80); }
     assert(arm[1] == -80);
-    assert(strstr(output, "no packet for 250 ms; holding"));
+    assert(strstr(output, "no packet for 250 ms; " HOLDING));
 
     /* One missing packet does not interrupt the move. */
     n = make_stream(9000, go_80, one_missing);
@@ -358,7 +402,7 @@ static void test_hold(void)
     n = make_stream(9000, go_80, flicker);
     run(stream, n, 9000);
     assert(arm[1] == 80);
-    assert(count_text("following the ball") + count_text("not following; holding") <= 11U);
+    assert(count_text("following the ball") + count_text("not following; " HOLDING) <= 11U);
 }
 
 static int rejected_then_new(uint32_t t) { return t < 6000 ? 0 : t < 6500 ? 40 : -40; }
@@ -386,6 +430,7 @@ static void test_rejected_step(void)
 
 static int16_t stream_turns[512][2];
 
+#if !defined(APP_ORIENT_GLOVE)
 static void test_orientation(void)
 {
     size_t n = 0;
@@ -421,6 +466,180 @@ static void test_orientation(void)
     run(stream, n, 9000);
     assert(!strstr(output, "roll") && arm_turn[0] == 0 && arm_turn[1] == 0);
 }
+#endif
+
+/* ORIENT=glove: roll and pitch come from the glove's packets, not the camera
+   board's (which still sends some here, to be ignored). The hand turns while
+   the position holds, keeps its turn when the glove leaves them out or goes
+   quiet, and says so. */
+#if defined(APP_ORIENT_GLOVE)
+static glove_event_t glove_stream[512];
+
+static void test_glove_orientation(void)
+{
+    size_t n = 0, g = 0;
+    for (uint32_t t = 10; t < 12000; t += 80) {
+        stream_turns[n][0] = 900;           /* camera roll: ignored */
+        stream_turns[n][1] = 450;
+        stream[n++] = (event_t){ t, TURNED, HOME };
+    }
+    const uint8_t both = FINGER_ALL_VALID | FINGER_PKT_ROLL | FINGER_PKT_PITCH;
+    for (uint32_t t = 5000; t < 12000; t += 50) {
+        glove_event_t e = { t, both, 300, -150 };                                   /* 30 and -15 */
+        if (t >= 7000) { e.valid = FINGER_ALL_VALID; e.roll = e.pitch = 0; }         /* no IMU reading */
+        if (t >= 8000) { e = (glove_event_t){ t, both, 310, -150 }; }                /* under 2 degrees */
+        if (t >= 8500) { e.roll = -450; }
+        if (t >= 9000) { e.valid = FINGER_ALL_VALID | FINGER_PKT_PITCH; e.roll = 0; e.pitch = 200; }  /* too steep */
+        if (t >= 9800) { break; }                                                   /* glove off */
+        glove_stream[g++] = e;
+    }
+    gloves = glove_stream;
+    glove_count = g;
+    turns = stream_turns;
+    run(stream, n, 12000);
+    turns = NULL;
+    gloves = NULL;
+    glove_count = 0;
+
+    assert(calls[0].full && calls[0].roll == 0.0f && calls[0].pitch == 0.0f);
+    assert(arm_turn[0] == (int)ARM_ROLL(-45) && arm_turn[1] == 20);
+    assert(arm[0] == TRACK_HOME_X_MM && arm[1] == TRACK_HOME_Y_MM && arm[2] == TRACK_HOME_Z_MM);
+    const call_t *last = NULL;
+    assert(steps(5000, 5600, &last) >= 5U && last->roll == ARM_ROLL(30.0f) && last->pitch == -15.0f);
+    for (size_t i = 0; i < call_count; i++) {
+        assert(calls[i].roll != 90.0f && calls[i].pitch != 45.0f);
+        if (calls[i].t >= 7000U && calls[i].t < 8500U) { assert(calls[i].roll == ARM_ROLL(30.0f) && calls[i].pitch == -15.0f); }
+        if (calls[i].t >= 9000U) { assert(calls[i].roll == ARM_ROLL(-45.0f)); }
+    }
+    assert(steps(7000, 8500, NULL) == 0U);
+    assert(steps(8500, 9000, &last) >= 5U && last->roll == ARM_ROLL(-45.0f));
+    assert(steps(9000, 9500, &last) >= 3U && last->pitch == 20.0f);
+    assert(strstr(output, "Roll and pitch come from the glove's IMU, in the glove board's finger packets"));
+    assert(count_text("glove packets with roll and pitch received") == 2U);
+    assert(count_text("glove packets received, but without roll and pitch (no IMU reading)") == 1U);
+    assert(count_text("no glove packets for 1000 ms; holding the hand's roll and pitch") == 1U);
+    assert(count_text("no glove packets yet") == 0U);
+    char text[64];
+    snprintf(text, sizeof(text), ", roll %d pitch -15, there, ", (int)ARM_ROLL(30));
+    assert(strstr(output, text));
+    snprintf(text, sizeof(text), ", roll %d pitch 20, ", (int)ARM_ROLL(-45));
+    assert(strstr(output, text));
+    /* The status lines show what the glove sends, before IMU_ROLL_SIGN. Every status line ends with what the glove sends. */
+    assert(strstr(output, "following the ball | no glove packets\r\n"));
+    assert(strstr(output, " packets/s | glove roll 30 pitch -15\r\n"));
+    assert(strstr(output, " packets/s | glove roll -- pitch 20\r\n"));
+
+    /* Glove packets but no camera packets: the warning says which is missing. */
+    const event_t none[] = { { 20000, VALID, HOME } };
+    glove_stream[0] = (glove_event_t){ 100, both, 0, 0 };
+    gloves = glove_stream;
+    glove_count = 1;
+    glove_reports = true;
+    RUN(none, 2500);
+    glove_reports = false;
+    gloves = NULL;
+    glove_count = 0;
+    assert(strstr(output, "no camera packets, holding: 12 glove packets arrive, but nothing from the camera board"));
+
+    /* Glove packets without roll and pitch (no IMU reading on the glove). */
+    const event_t unseen[] = { { 100, TRACK_POS_CAM_A, HOME } };
+    for (size_t i = 0; i < 40U; i++) { glove_stream[i] = (glove_event_t){ 50U + 50U * (uint32_t)i, FINGER_ALL_VALID, 0, 0 }; }
+    gloves = glove_stream;
+    glove_count = 40;
+    RUN(unseen, 2000);
+    gloves = NULL;
+    glove_count = 0;
+    assert(strstr(output, "not following; " HOLDING " (camera A: ball, camera B: no ball) | glove: no IMU reading\r\n"));
+
+    /* No glove at all: said once, after 3 s. */
+    const event_t camera_only[] = { { 10, VALID, HOME } };
+    RUN(camera_only, 9000);
+    assert(count_text("no glove packets yet, so the hand stays level") == 1U);
+    assert(strstr(output, "ORIENT=camera uses the wrist band instead)\r\n"));     /* not cut off */
+}
+#endif
+
+#if defined(APP_ORIENT_GLOVE)
+/* Glove roll and pitch from 100 ms, every 50 ms: level until turn_at, then
+   30 and -15 degrees. */
+static void glove_turns_at(uint32_t turn_at, uint32_t until)
+{
+    const uint8_t both = FINGER_ALL_VALID | FINGER_PKT_ROLL | FINGER_PKT_PITCH;
+    size_t g = 0;
+    for (uint32_t t = 100; t < until; t += 50) {
+        assert(g < sizeof(glove_stream) / sizeof(glove_stream[0]));
+        glove_stream[g++] = t < turn_at ? (glove_event_t){ t, both, 0, 0 } : (glove_event_t){ t, both, 300, -150 };
+    }
+    gloves = glove_stream;
+    glove_count = g;
+}
+
+static uint8_t long_stop(uint32_t t) { return t >= 6300 && t < 8000 ? (TRACK_POS_CAM_A | TRACK_POS_CAM_B) : VALID; }
+static uint8_t long_gap(uint32_t t) { return t >= 6300 && t < 8000 ? 0xFFU : VALID; }
+
+/* The steps in [from, to) all go to one position; returns its y. */
+static int one_position(uint32_t from, uint32_t to)
+{
+    int y = 1000;
+    for (size_t i = 0; i < call_count; i++) {
+        if (calls[i].full || calls[i].t < from || calls[i].t >= to) { continue; }
+        assert(calls[i].x == TRACK_HOME_X_MM && calls[i].z == TRACK_HOME_Z_MM);
+        assert(y == 1000 || calls[i].y == y);
+        y = calls[i].y;
+    }
+    return y;
+}
+
+static void test_turn_while_holding(void)
+{
+    /* Halfway to +80 the cameras stop (s pressed, or the band out of view):
+       the arm stays where it is, not where it was going, and the hand still
+       turns with the glove. When the band is back, it goes on to +80. */
+    glove_turns_at(6600, 9500);
+    size_t n = make_stream(9500, go_80, long_stop);
+    run(stream, n, 9500);
+    const call_t *last = NULL;
+    assert(steps(6000, 6320, NULL) >= 5U);
+    assert(steps(6320, 6600, NULL) == 0U);                       /* still, until the glove turns */
+    const int held = one_position(6320, 8000);
+    assert(held > 0 && held < 80);
+    assert(steps(6600, 7000, &last) >= 5U && last->y == held && last->roll == ARM_ROLL(30.0f) && last->pitch == -15.0f);
+    assert(steps(7000, 8000, NULL) == 0U);                       /* turned: nothing more */
+    assert(steps(8000, 9500, &last) > 0U && last->y == 80 && arm[1] == 80);
+    assert(arm_turn[0] == (int)ARM_ROLL(30) && arm_turn[1] == -15);
+    assert(strstr(output, "While the arm holds its position, the hand still turns and tilts\r\n"));
+    assert(strstr(output, "not following; holding the position (camera A: ball, camera B: ball) | glove roll 0 pitch 0\r\n"));
+    char report[64];
+    snprintf(report, sizeof(report), "holding at %d %d %d mm, roll %d pitch -15, hand there, ", TRACK_HOME_X_MM,
+             held, TRACK_HOME_Z_MM, (int)ARM_ROLL(30));
+    assert(strstr(output, report));
+
+    /* The same while no camera packets come. */
+    glove_turns_at(6800, 9500);
+    n = make_stream(9500, go_80, long_gap);
+    run(stream, n, 9500);
+    assert(steps(6800, 7200, &last) >= 5U && last->y == one_position(6600, 8000) && last->roll == ARM_ROLL(30.0f));
+    assert(strstr(output, "no packet for 250 ms; holding the position"));
+
+    /* Before the cameras have seen the band, the arm has no position: nothing moves. */
+    glove_turns_at(3000, 9000);
+    n = 0;
+    for (uint32_t t = 10; t < 9000; t += 80) { stream[n++] = (event_t){ t, TRACK_POS_CAM_A, HOME }; }
+    run(stream, n, 9000);
+    assert(call_count == 0U);
+
+    /* A turn the arm refuses while holding: said, and nothing moves. */
+    glove_turns_at(6600, 8000);
+    n = make_stream(8000, go_80, long_stop);
+    reject_steps = true;
+    run(stream, n, 8000);
+    reject_steps = false;
+    assert(steps(0, 8000, NULL) == 0U);
+    assert(count_text("the arm refused that roll and pitch here; holding the hand") >= 1U);
+    gloves = NULL;
+    glove_count = 0;
+}
+#endif
 
 /* With nothing new to say for 5 s, the arm says its status again. */
 static uint8_t cameras_unread(uint32_t t) { (void)t; return 0U; }
@@ -436,8 +655,14 @@ static void test_status_repeats(void)
     }
     run(stream, n, 21000);
     assert(call_count == 0U);
-    assert(count_text("not following; holding (camera A: no ball, camera B: no ball)") == 5U);
-    assert(count_text("see the camera terminal") == 5U && count_text("no packet") == 0U);
+#if defined(APP_ORIENT_GLOVE)
+    /* "no glove packets yet" at 3010 ms restarts the 5 s: 8010, 13010, 18010. */
+    const unsigned holds = 4U;
+#else
+    const unsigned holds = 5U;
+#endif
+    assert(count_text("not following; " HOLDING " (camera A: no ball, camera B: no ball)") == holds);
+    assert(count_text("see the camera terminal") == holds && count_text("no packet") == 0U);
 
     /* Arrived and still: the movement report again, with the packet rate. */
     n = make_stream(21000, go_80, always);
@@ -450,7 +675,7 @@ static void test_status_repeats(void)
     /* Messages more often than that: no repeats. */
     n = make_stream(9000, go_80, flicker);
     run(stream, n, 9000);
-    assert(count_text("following the ball") + count_text("not following; holding") <= 11U);
+    assert(count_text("following the ball") + count_text("not following; " HOLDING) <= 11U);
 }
 
 static void test_sweep(void)
@@ -510,10 +735,18 @@ int main(void)
     test_hold();
     test_rejected_step();
     test_status_repeats();
+#if defined(APP_ORIENT_GLOVE)
+    test_glove_orientation();
+    test_turn_while_holding();
+    test_sweep();
+    printf("PASS: arm with ORIENT=glove takes roll and pitch from the glove's packets and ignores the camera "
+           "board's; while it holds its position, the hand still turns\n");
+#else
     test_orientation();
     test_sweep();
     printf("PASS: arm takes short steps to the newest target, reverses, holds when not valid, "
            "out of range, rejected or after %u ms without packets, reports link problems, repeats its "
            "status after 5 s of silence, follows roll and pitch; sweep test\n", HOLD);
+#endif
     return 0;
 }

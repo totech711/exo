@@ -144,6 +144,10 @@ static void turn(int axis, double degrees, mat3 m)
     m[b][a] = s; m[b][b] = c;
 }
 
+/* The chip mounted as library/hand_tilt.h says, exactly flat (columns: its axes
+   in the hand's). */
+static void mounted(mat3 m) { turn(2, -atan2(TILT_FINGERS_Y, TILT_FINGERS_X) / RAD, m); }
+
 static void multiply(mat3 a, mat3 b, mat3 out)
 {
     mat3 t;
@@ -193,7 +197,7 @@ static void sweep(const tilt_mount_t *m, mat3 chip, bool exact, double *roll_wor
 static void test_angles(void)
 {
     mat3 flat;
-    turn(0, 0.0, flat);
+    mounted(flat);
     tilt_mount_t m;
     tilt_mount_default(&m);
     double rw, pw;
@@ -202,14 +206,15 @@ static void test_angles(void)
     sweep(&m, flat, true, &rw, &pw);
     assert(rw < 0.01 && pw < 0.01);
 
-    /* Signs: the left side up is + roll (the arm's: clockwise looking along
-       the forearm), fingers up is + pitch. */
+    /* Signs: the left side up is + roll, so up leans toward the chip's y (the
+       arm turns servo 2 the other way); fingers up is + pitch. */
     float r[3];
     tilt_angles_t a;
     reading(flat, 0.0, 0.0, 30.0, still, 1000.0, r);
-    assert(r[1] > 0.0f && tilt_angles(&m, r, &a) && fabs(a.roll_deg - 30.0) < 0.01 && fabs(a.pitch_deg) < 0.01);
+    const float left = -TILT_FINGERS_Y * r[0] + TILT_FINGERS_X * r[1];      /* the hand's y in the chip */
+    assert(left > 0.0f && tilt_angles(&m, r, &a) && fabs(a.roll_deg - 30.0) < 0.01 && fabs(a.pitch_deg) < 0.01);
     reading(flat, 0.0, 20.0, 0.0, still, 1000.0, r);
-    assert(r[0] > 0.0f && tilt_angles(&m, r, &a) && fabs(a.pitch_deg - 20.0) < 0.01 && fabs(a.roll_deg) < 0.01);
+    assert(TILT_FINGERS_X * r[0] + TILT_FINGERS_Y * r[1] > 0.0f && tilt_angles(&m, r, &a) && fabs(a.pitch_deg - 20.0) < 0.01 && fabs(a.roll_deg) < 0.01);
 
     /* Fingers near straight up: the roll cannot be told. */
     reading(flat, 0.0, 80.0, 40.0, still, 1000.0, r);
@@ -255,9 +260,11 @@ static void test_angles(void)
     assert(!tilt_mount_from_poses(level, tilted, &cal, &tilt) && fabs(tilt - 10.0) < 0.01);
 
     /* Level only (z without u): reads 0 at level; the fingers' direction comes
-       from the chip's x arrow, here 20 degrees off, so tilts read a little low. */
+       from the chip's mounting, here 20 degrees off, so tilts read a little low. */
     mat3 yawed;
-    turn(2, 20.0, yawed);
+    mounted(yawed);
+    turn(2, 20.0, t);
+    multiply(yawed, t, yawed);
     turn(0, 10.0, t);
     multiply(yawed, t, yawed);
     reading(yawed, 0.0, 0.0, 0.0, still, 1000.0, level);
@@ -271,7 +278,7 @@ static void test_angles(void)
 static void test_filter(void)
 {
     mat3 flat;
-    turn(0, 0.0, flat);
+    mounted(flat);
     tilt_mount_t m;
     tilt_mount_default(&m);
     tilt_filter_t f;

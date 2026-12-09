@@ -4,6 +4,7 @@ import importlib.util
 import io
 import os
 from pathlib import Path
+import re
 import shlex
 import subprocess
 import tempfile
@@ -21,6 +22,10 @@ LINE = ("#define FLEX_CALIBRATION { { 1, 0.290626466, -0.279458582, 0.418752939,
         " { 0, 0, 0, 0, 0, 0 }, { 1, 0.236094385, -0.228298292, 0.526307702, 1691.99683, 560.216858 },"
         " { 1, 0.259806484, -0.246515527, 0.480236709, 885.030029, 319.350006 },"
         " { 1, 2.5e-05, -1e+10, 0.440301239, 2104.49658, 532.096619 } }")
+# As the glove prints it after z or t (library/hand_imu.c, 4 decimals).
+IMU_LINE = "#define IMU_MOUNT { 0.9781, 0.0000, -0.2079, 0.0000, 1.0000, 0.0000, 0.2079, 0.0000, 0.9781 }"
+
+
 class GloveTerminalTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="exo glove terminal ")
@@ -46,32 +51,116 @@ class GloveTerminalTests(unittest.TestCase):
                     "To keep it after a reset, " + LINE]:
             self.assertIsNone(terminal.parse_calibration(bad), bad)
 
-    def test_first_save_is_main_then_one_new_file_each_time(self):
+    def test_every_save_is_a_new_file_named_by_its_time(self):
         first = LINE.replace("0.290626466", "0.5")
-        main = terminal.save_calibration(self.dir, first, datetime.datetime(2026, 12, 7, 15, 42, 10))
-        self.assertEqual(main, self.dir / "main.h")
+        earlier = terminal.save_calibration(self.dir, first, datetime.datetime(2026, 12, 7, 15, 42, 10))
         later = terminal.save_calibration(self.dir, LINE, datetime.datetime(2026, 12, 7, 15, 43, 5))
         same_second = terminal.save_calibration(self.dir, LINE, datetime.datetime(2026, 12, 7, 15, 43, 5))
-        self.assertEqual(self.names(), ["2026-12-07_15-43-05.h", "2026-12-07_15-43-05_2.h", "main.h"])
+        self.assertEqual(self.names(), ["2026-12-07_15-42-10.h", "2026-12-07_15-43-05.h", "2026-12-07_15-43-05_2.h"])
         self.assertEqual((later.name, same_second.name), ("2026-12-07_15-43-05.h", "2026-12-07_15-43-05_2.h"))
-        self.assertEqual(terminal.read_calibration(main), first)    # main is never replaced
+        self.assertEqual(terminal.read_calibration(earlier), first)     # never replaced
         self.assertEqual(terminal.read_calibration(later), LINE)
         self.assertTrue(later.read_text().startswith(
-            "/* Glove calibration, saved by scripts/glove-terminal.py on 2026-12-07 15:43:05."))
+            "/* Glove calibration, saved by scripts/glove-terminal.py on 2026-12-07 15:43:05.\n"
+            "   The glove board starts with the most recent file here"))
         with self.assertRaises(ValueError):
             terminal.save_calibration(self.dir, LINE[:-5])
         self.assertEqual(len(self.names()), 3)                     # a bad line saves nothing
 
-    def test_without_main_the_first_file_by_name_is_used(self):
+    def test_the_most_recent_file_is_used(self):
         self.assertIsNone(terminal.startup_file(self.dir))
+        (self.dir / "main.h").write_text(LINE + "\n")              # named by hand (as saved before)
+        self.assertEqual(terminal.startup_file(self.dir).name, "main.h")
         for name in ["2026-12-07_16-00-00.h", "2026-12-06_09-30-00.h"]:
             (self.dir / name).write_text(LINE + "\n")
-        self.assertEqual(terminal.startup_file(self.dir).name, "2026-12-06_09-30-00.h")
-        # Not main: a file already exists, so the next one gets the time.
-        saved = terminal.save_calibration(self.dir, LINE, datetime.datetime(2026, 12, 7, 8, 0, 0))
-        self.assertEqual(saved.name, "2026-12-07_08-00-00.h")
-        (self.dir / "main.h").write_text(LINE + "\n")
-        self.assertEqual(terminal.startup_file(self.dir).name, "main.h")
+        self.assertEqual(terminal.startup_file(self.dir).name, "2026-12-07_16-00-00.h")
+        saved = terminal.save_calibration(self.dir, LINE, datetime.datetime(2026, 12, 8, 8, 0, 0))
+        self.assertEqual(saved, terminal.startup_file(self.dir))
+        again = terminal.save_calibration(self.dir, LINE, datetime.datetime(2026, 12, 8, 8, 0, 0))
+        self.assertEqual(again.name, "2026-12-08_08-00-00_2.h")      # the same second: still the newest
+        self.assertEqual(again, terminal.startup_file(self.dir))
+        saved.unlink()
+        again.unlink()                                              # going back: delete the newer ones
+        self.assertEqual(terminal.startup_file(self.dir).name, "2026-12-07_16-00-00.h")
+
+    def test_the_makefile_picks_the_same_file(self):
+        """flexsensor/Makefile's choice, run by make itself, matches startup_file.
+        (make's wildcard splits paths at spaces, so this folder has none.)"""
+        spaceless = tempfile.TemporaryDirectory(prefix="exo_glove_make_")
+        self.addCleanup(spaceless.cleanup)
+        self.dir = Path(spaceless.name) / "calibration" / "glove"
+        self.dir.mkdir(parents=True)
+        (self.dir / "README.md").write_text("Not a calibration.\n")
+        # The finger calibration, and the IMU's in calibration/imu/ by the same rule.
+        for variable, folder in [("FLEX_CALIBRATION", self.dir), ("IMU_CALIBRATION", self.dir.parent / "imu")]:
+            folder.mkdir(exist_ok=True)
+            makefile = Path(spaceless.name) / "pick.mk"
+            lines = (ROOT / "flexsensor/Makefile").read_text().splitlines()
+            first = next(i for i, line in enumerate(lines) if line.startswith(f"{variable}_FILE ?="))
+            last = first
+            while lines[last].endswith("\\"):
+                last += 1
+            rule = "\n".join(lines[first:last + 1])
+            makefile.write_text(f"{variable}_DIR={folder}\n{rule}\nall:\n\t@echo '$({variable}_FILE)'\n")
+
+            def picked():
+                return subprocess.run(["make", "-s", "-f", str(makefile)], capture_output=True, text=True,
+                                      check=True).stdout.strip()
+            self.assertEqual(picked(), "", variable)
+            steps = [("main.h", "main.h"), ("2026-12-07_16-00-00.h", "2026-12-07_16-00-00.h"),
+                     ("2026-12-06_09-30-00.h", "2026-12-07_16-00-00.h"),
+                     ("2026-12-07_16-00-00_2.h", "2026-12-07_16-00-00_2.h"),
+                     ("2026-12-08_00-00-00.h", "2026-12-08_00-00-00.h")]
+            for name, expected in steps:
+                (folder / name).write_text(LINE + "\n")
+                self.assertEqual(picked(), expected, (variable, name))
+                self.assertEqual(picked(), terminal.startup_file(folder).name, (variable, name))
+
+    def test_imu_calibrations_are_kept_the_same_way(self):
+        imu = terminal.imu_directory_for(self.dir)
+        self.assertEqual(imu, self.dir.parent / "imu")
+        self.assertEqual(len(terminal.parse_imu_mount(IMU_LINE + " ")), 9)
+        for bad in [IMU_LINE[:-10], IMU_LINE.replace("0.9781, ", "", 1), IMU_LINE.replace("1.0000", "1.0x"),
+                    LINE, "IMU mounting { 1, 0, 0, 0, 1, 0, 0, 0, 1 }"]:
+            self.assertIsNone(terminal.parse_imu_mount(bad), bad)
+        first = terminal.save_calibration(imu, IMU_LINE, datetime.datetime(2026, 12, 9, 10, 0, 0), imu=True)
+        second = terminal.save_calibration(imu, IMU_LINE, datetime.datetime(2026, 12, 9, 10, 0, 0), imu=True)
+        self.assertEqual((first.name, second.name), ("2026-12-09_10-00-00.h", "2026-12-09_10-00-00_2.h"))
+        self.assertEqual(terminal.read_calibration(first, imu=True), IMU_LINE)
+        self.assertTrue(first.read_text().startswith("/* Glove IMU mounting, saved by scripts/glove-terminal.py"))
+        self.assertEqual(terminal.startup_file(imu), second)
+        with self.assertRaises(ValueError):
+            terminal.save_calibration(imu, LINE, imu=True)          # a finger line is not an IMU line
+        with self.assertRaises(ValueError):
+            terminal.read_calibration(first)                        # nor the other way round
+        self.assertEqual(self.names(), [])                          # nothing went to calibration/glove/
+        printed = re.search(r'printf\("(Built-in IMU calibration: )%s\\n", imu_start\)',
+                            (ROOT / "flexsensor/source/glove.c").read_text())
+        self.assertIsNotNone(printed)
+        self.assertEqual(terminal.built_in_calibration(printed.group(1) + "none", terminal.IMU_STARTUP), "none")
+        self.assertIsNone(terminal.built_in_calibration(printed.group(1) + "none"))
+        self.assertIsNone(terminal.built_in_calibration("Built-in calibration: none", terminal.IMU_STARTUP))
+        self.assertEqual(terminal.calibration_to_load(imu, "calibration/imu/2026-12-09_10-00-00.h"), second)
+
+    def test_the_board_says_what_it_started_with(self):
+        line = "Built-in calibration: calibration/glove/2026-12-08_03-28-17.h\r"
+        self.assertEqual(terminal.built_in_calibration(line), "calibration/glove/2026-12-08_03-28-17.h")
+        self.assertIsNone(terminal.built_in_calibration("Calibration calibration/glove/x.h (thumb): following in 1 s"))
+        # The line as the firmware prints it
+        printed = re.search(r'printf\("(Built-in calibration: )%s\\n", start_calibration\)',
+                            (ROOT / "flexsensor/source/glove.c").read_text())
+        self.assertIsNotNone(printed)
+        self.assertEqual(terminal.built_in_calibration(printed.group(1) + "none"), "none")
+
+        # Which to send: the most recent, unless the board started with it.
+        self.assertIsNone(terminal.calibration_to_load(self.dir, "none"))       # nothing saved
+        older, newer = self.dir / "2026-12-08_00-05-00.h", self.dir / "2026-12-08_03-28-17.h"
+        older.write_text(LINE + "\n")
+        newer.write_text(LINE.replace("0.290626466", "0.5") + "\n")
+        self.assertEqual(terminal.calibration_to_load(self.dir, "calibration/glove/2026-12-08_00-05-00.h"), newer)
+        self.assertEqual(terminal.calibration_to_load(self.dir, "none"), newer)
+        self.assertEqual(terminal.calibration_to_load(self.dir, "the built-in calibration"), newer)
+        self.assertIsNone(terminal.calibration_to_load(self.dir, "calibration/glove/2026-12-08_03-28-17.h"))
 
     def test_a_typed_name_or_number_finds_the_file(self):
         for name in ["main.h", "2026-12-07_15-43-05.h"]:
@@ -86,7 +175,7 @@ class GloveTerminalTests(unittest.TestCase):
             with self.assertRaises(ValueError, msg=bad):
                 terminal.find_calibration(self.dir, bad)
         listing = terminal.calibration_list(self.dir)
-        self.assertIn("  1. 2026-12-07_15-43-05.h\r\n  2. main.h   (the board starts with this one)", listing)
+        self.assertIn("  1. 2026-12-07_15-43-05.h   (the board starts with this one)\r\n  2. main.h\r\n", listing + "\r\n")
 
     def test_a_file_without_a_calibration_line_cannot_be_loaded(self):
         empty = self.dir / "empty.h"
@@ -97,7 +186,7 @@ class GloveTerminalTests(unittest.TestCase):
     def test_saved_file_loads_in_the_firmware(self):
         """The glove firmware, built as flexsensor/Makefile builds it, starts with the
         saved file, and reads the line the terminal sends to load one the same way."""
-        terminal.save_calibration(self.dir, LINE)
+        saved = terminal.save_calibration(self.dir, LINE)
         program = Path(self.temp.name) / "check.c"
         program.write_text("""
 #include <assert.h>
@@ -124,12 +213,12 @@ int main(int argc, char **argv)
         compiler = shlex.split(os.environ.get("CC", "cc"))
         subprocess.run(compiler + [
             "-std=gnu99", "-Wall", "-Wextra", "-Werror", "-DAPP_GLOVE",
-            '-DFLEX_CALIBRATION_FILE="glove/main.h"', "-I", str(self.dir.parent),
+            f'-DFLEX_CALIBRATION_FILE="glove/{saved.name}"', "-I", str(self.dir.parent),
             "-I", str(ROOT / "tests/stubs"), "-I", str(ROOT / "flexsensor/include"), "-I", str(ROOT / "library"),
             str(ROOT / "flexsensor/source/glove_track.c"), str(ROOT / "flexsensor/source/flex_fit.c"),
             str(ROOT / "library/finger_packet.c"), str(program), "-o", str(executable), "-lm",
         ], check=True)
-        sent = terminal.read_calibration(terminal.find_calibration(self.dir, "main"))
+        sent = terminal.read_calibration(terminal.find_calibration(self.dir, saved.stem))
         self.assertEqual(subprocess.run([str(executable), sent], capture_output=True, text=True,
                                         check=True).stdout, "loaded\n")
 
@@ -168,34 +257,64 @@ int main(int argc, char **argv)
 
         wait_for(lambda: b"Glove terminal on" in out.getvalue(), "no banner")
         self.assertIn(b"l = load a saved calibration", out.getvalue())
+        self.assertIn(b"When the board starts, the most recent one is loaded.", out.getvalue())
+
+        # The board starts with nothing saved yet: nothing to send.
+        os.write(board, b"Built-in calibration: none\r\n")
+        wait_for(lambda: b"No saved calibration in" in out.getvalue(), "no note at startup")
+        self.assertFalse(select_ready(board))
 
         # Keys go to the board, Enter as a carriage return.
         os.write(keys, b"c\n2")
         board_reads(b"c\r2")
 
-        # The board's output is shown, and its calibration line saved, even in pieces:
-        # the first as main.h, the next under its time.
+        # The board's output is shown, and its calibration line saved, even in pieces,
+        # each as a new file named by the time.
         first = LINE.replace("0.290626466", "0.5")
         os.write(board, b"Calibrated:\r\n  thumb  typical error 3%\r\n" + first[:40].encode())
         time.sleep(0.1)
         os.write(board, first[40:].encode() + b"\r\nPress Enter to follow\r\n")
-        wait_for(lambda: (self.dir / "main.h").exists(), "first calibration not saved as main.h")
-        wait_for(lambda: b"The board starts with it from the next build (F5)." in out.getvalue(), "no note")
+        wait_for(lambda: len(self.names()) == 1, "first calibration not saved")
+        wait_for(lambda: b"The board uses it now, and loads it when it restarts while this terminal runs"
+                 in out.getvalue(), "no note")
         self.assertIn(b"  thumb  typical error 3%\r\n", out.getvalue())
         os.write(board, LINE.encode() + b"\r\n")
         wait_for(lambda: len(self.names()) == 2, "second calibration not saved")
-        wait_for(lambda: b"The board still starts with main.h; press l to load this one." in out.getvalue(),
-                 "no note for the second")
-        self.assertEqual(terminal.read_calibration(self.dir / "main.h"), first)
+        wait_for(lambda: out.getvalue().count(b"The board uses it now") == 2, "no note for the second")
+        older, newest = terminal.calibration_files(self.dir)
+        self.assertEqual((terminal.read_calibration(older), terminal.read_calibration(newest)), (first, LINE))
+
+        # The board restarts with the older one built in: the newest is sent.
+        os.write(board, f"Built-in calibration: calibration/glove/{older.name}\r\n".encode())
+        board_reads(LINE.encode() + b"\r")
+        wait_for(lambda: b"so the most recent saved calibration was sent: " in out.getvalue(), "no auto-load note")
+        # Started with the newest: nothing is sent.
+        os.write(board, f"Built-in calibration: calibration/glove/{newest.name}\r\n".encode())
+        wait_for(lambda: b"The board started with the most recent saved calibration." in out.getvalue(),
+                 "no note for the newest")
+        self.assertFalse(select_ready(board))
+
+        # The IMU: its line after z is saved in calibration/imu/; at the next
+        # start the board says it has none built in, so the newest is sent.
+        imu = terminal.imu_directory_for(self.dir)
+        os.write(board, b"IMU calibrated: roll and pitch read 0 with the palm down and level.\r\n"
+                 + IMU_LINE.encode() + b"\r\n")
+        wait_for(lambda: imu.is_dir() and len(terminal.calibration_files(imu)) == 1, "IMU calibration not saved")
+        wait_for(lambda: b"Saved the IMU calibration as " in out.getvalue(), "no IMU note")
+        self.assertEqual(len(self.names()), 2)                      # not among the finger calibrations
+        os.write(board, b"Built-in calibration: calibration/glove/" + newest.name.encode()
+                 + b"\r\nBuilt-in IMU calibration: none\r\n")
+        board_reads(IMU_LINE.encode() + b"\r")
+        wait_for(lambda: b"so the most recent saved IMU calibration was sent: " in out.getvalue(), "no IMU auto-load")
 
         # l lists the files and asks for one; the board's output waits meanwhile.
         os.write(keys, b"l")
         wait_for(lambda: b"load> " in out.getvalue(), "no prompt")
-        self.assertIn(b"main.h   (the board starts with this one)", out.getvalue())
+        self.assertIn(f"{newest.name}   (the board starts with this one)".encode(), out.getvalue())
         os.write(board, b"sensors held back\r\n")
         time.sleep(0.2)
         self.assertNotIn(b"sensors held back", out.getvalue())
-        os.write(keys, b"mainx\x7f\r")                 # a typo, rubbed out
+        os.write(keys, b"1x\x7f\r")                    # a typo, rubbed out
         board_reads(first.encode() + b"\r")           # only the line: l and the name stay here
         wait_for(lambda: b"sensors held back" in out.getvalue(), "held output not shown")
         wait_for(lambda: b"to the board.]" in out.getvalue(), "no sent note")
@@ -210,6 +329,33 @@ int main(int argc, char **argv)
         thread.join(5)
         self.assertFalse(thread.is_alive())
         self.assertEqual(result, [0])
+        for fd in (board, port_fd, keys_read, keys):
+            os.close(fd)
+
+    def test_no_auto_load_keeps_the_built_in_one(self):
+        (self.dir / "2026-12-08_03-28-17.h").write_text(LINE + "\n")
+        board, port_fd = os.openpty()
+        keys_read, keys = os.pipe()
+        out = io.BytesIO()
+        thread = threading.Thread(target=terminal.run, args=(os.ttyname(port_fd), self.dir, keys_read, out),
+                                  kwargs={"load_newest": False}, daemon=True)
+        thread.start()
+        for _ in range(150):
+            if b"Glove terminal on" in out.getvalue():
+                break
+            time.sleep(0.02)
+        self.assertNotIn(b"the most recent one is loaded", out.getvalue())
+        os.write(board, b"Built-in calibration: calibration/glove/2026-12-08_00-05-00.h\r\n")
+        for _ in range(150):
+            if b"Built-in calibration" in out.getvalue():
+                break
+            time.sleep(0.02)
+        time.sleep(0.2)
+        self.assertFalse(select_ready(board))
+        self.assertNotIn(b"The board started with", out.getvalue())
+        os.write(keys, b"\x1d")
+        thread.join(5)
+        self.assertFalse(thread.is_alive())
         for fd in (board, port_fd, keys_read, keys):
             os.close(fd)
 

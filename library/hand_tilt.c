@@ -36,7 +36,9 @@ static void set_axes(const float x[3], const float z[3], tilt_mount_t *mount)
 
 void tilt_mount_default(tilt_mount_t *mount)
 {
-    static const float x[3] = { 1.0f, 0.0f, 0.0f }, z[3] = { 0.0f, 0.0f, 1.0f };
+    const float along[3] = { TILT_FINGERS_X, TILT_FINGERS_Y, 0.0f }, z[3] = { 0.0f, 0.0f, 1.0f };
+    float x[3];
+    if (!unit(along, x)) { x[0] = 1.0f; x[1] = x[2] = 0.0f; }
     set_axes(x, z, mount);
 }
 

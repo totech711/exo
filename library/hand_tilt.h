@@ -15,9 +15,9 @@
  * hand) when palm down, z out of the back of the hand. Like the arm:
  *   pitch: the fingers' angle above level (+ = up), -90..90 degrees;
  *   roll:  the turn about the fingers' direction from palm down, + = the left
- *          side up (clockwise as you look along your forearm toward the
- *          fingertips), -180..180 degrees. It is the arm's roll sign, so your
- *          counterclockwise turn turns the arm's hand counterclockwise.
+ *          side up (the thumb side of a right hand), -180..180 degrees. The arm
+ *          turns servo 2 up for + (IMU_ROLL_SIGN, modules/arm_config.h, can
+ *          reverse it).
  * These are the arm's joint order: servo 3 tilts the hand, servo 2 then turns it
  * about the fingers, so the pitch does not depend on the roll.
  *
@@ -51,12 +51,27 @@
 #define TILT_MIN_TILT_DEG 15.0f
 #endif
 
+/* How the chip is mounted: flat on the back of the hand, top facing out, the
+   fingers along (TILT_FINGERS_X, TILT_FINGERS_Y) in its printed axes. Since
+   December 9, 2026 its +x label points toward the wrist and +y to the user's
+   right, so the fingers are along -x. The default mounting, and z (palm down and
+   level) takes the fingers' direction from it; t is for a chip mounted another
+   way. */
+#ifndef TILT_FINGERS_X
+#define TILT_FINGERS_X (-1.0f)
+#endif
+#ifndef TILT_FINGERS_Y
+#define TILT_FINGERS_Y 0.0f
+#endif
+#ifndef TILT_MOUNT_TEXT
+#define TILT_MOUNT_TEXT "chip flat, its +x label toward the wrist"
+#endif
+
 /* How the chip sits on the hand: the hand's x, y and z axes in the chip's axes
    (each row a unit vector). */
 typedef struct { float axis[3][3]; } tilt_mount_t;
 
-/* The chip flat on the back of the hand, its printed x arrow toward the
-   fingers and its top facing out. */
+/* The chip mounted as TILT_FINGERS_X and TILT_FINGERS_Y say, exactly flat. */
 void tilt_mount_default(tilt_mount_t *mount);
 
 /* From palm down and level (up_level: the reading then), keeping the fingers'

@@ -145,6 +145,69 @@ void NVIC_EnableIRQ(int irq)
 void NVIC_DisableIRQ(int irq) { (void)irq; assert(0); }
 void XMC_UART_CH_Transmit(XMC_USIC_CH_t *uart, uint16_t data) { (void)uart; (void)data; assert(0); }
 
+#if defined(GLOVE_IMU)
+/* The IMU (library/hand_imu.c, tested in tests/test_hand_imu.c): no reading for
+   the first 600 ms, then roll 12.34 and pitch -45.6, with the roll unknown
+   (fingers too steep) from 1500 ms on. */
+static char imu_keys[16];
+static unsigned imu_key_count;
+void i2c_master_init(uint32_t hz) { assert(hz == 100000U); }
+bool i2c_master_write(void *context, uint8_t address, uint8_t reg, uint8_t value)
+{
+    (void)context; (void)address; (void)reg; (void)value;
+    return false;
+}
+bool i2c_master_read(void *context, uint8_t address, uint8_t reg, uint8_t *data, unsigned count)
+{
+    (void)context; (void)address; (void)reg; (void)data; (void)count;
+    return false;
+}
+void hand_imu_init(const hand_imu_config_t *config, uint32_t now_ms)
+{
+    assert(config->bus.write == i2c_master_write && config->bus.read == i2c_master_read && now_ms < 10U);
+#ifdef IMU_CALIBRATION_FILE
+    /* calibration/imu/test.h, built in: { 0, 1, 0, -1, 0, 0, 0, 0, 1 } */
+    assert(config->mount != 0 && config->mount[1] == 1.0f && config->mount[3] == -1.0f);
+    assert(strcmp(config->mount_from, "calibration/imu/test.h") == 0);
+#else
+    assert(config->mount == 0 && strcmp(config->mount_from, "none") == 0);
+#endif
+    assert(strstr(config->save_text, "The glove terminal saves it as a new file in calibration/imu/"));
+    config->print("IMU: found %s at 0x%02X\n", "LSM303AGR", 0x19U);
+}
+/* A line is a mounting here if it has these numbers (tested in test_hand_imu.c). */
+static unsigned mounts_set;
+bool hand_imu_parse_mount(const char *line, float mount[9])
+{
+    if (strncmp(line, HAND_IMU_LINE, strlen(HAND_IMU_LINE)) != 0 || !strstr(line, "{ 1, 0, 0, 0, 1, 0, 0, 0, 1 }")) {
+        return false;
+    }
+    for (unsigned i = 0; i < 9U; i++) { mount[i] = (i % 4U == 0U) ? 1.0f : 0.0f; }
+    return true;
+}
+void hand_imu_set_mount(const float mount[9], const char *from)
+{
+    assert(mount[0] == 1.0f && mount[1] == 0.0f && strstr(from, "glove terminal"));
+    mounts_set++;
+}
+void hand_imu_poll(uint32_t now_ms) { (void)now_ms; }
+bool hand_imu_key(char key)
+{
+    if (key != 'z' && key != 't' && key != 'i') { return false; }
+    assert(imu_key_count < sizeof(imu_keys) - 1U);
+    imu_keys[imu_key_count++] = key;
+    return true;
+}
+bool hand_imu_angles(tilt_angles_t *angles)
+{
+    if (ms_now() < 600U) { return false; }
+    angles->roll_deg = 12.34f;
+    angles->pitch_deg = -45.6f;
+    angles->roll_ok = ms_now() < 1500U;
+    return true;
+}
+#endif
+
 static void run(uint32_t until_ms)
 {
     now_us = 0;
@@ -208,15 +271,90 @@ static void type_at(uint32_t ms, const char *text)
 
 int main(void)
 {
-#ifdef FLEX_CALIBRATION_FILE
-    /* Built with a calibration file: it follows from the start, without Enter. */
+#if defined(GLOVE_IMU) && defined(FLEX_CALIBRATION_FILE)
+    /* Both calibrations built in. The glove terminal sends the newest saved IMU
+       calibration in the first second: it is used, and the fingers still follow
+       1 s after startup. A broken IMU line is refused. */
+    type_at(300, "#define IMU_MOUNT { 1, 0, 0, 0, 1, 0, 0, 0, 1 }\r#define IMU_MOUNT { 1, 0 }\r");
     run(2000);
-    assert(strstr(output, "Calibration calibration/glove/test.h (thumb middle pinky): following, the hand "
-                          "copies your fingers. s = stop"));
+    assert(strstr(output, "Built-in calibration: calibration/glove/test.h\n"
+                          "Built-in IMU calibration: calibration/imu/test.h\n"));
+    assert(mounts_set == 1U && strstr(output, "\nIMU calibration loaded.\n"));
+    assert(strstr(output, "Not loaded: that is not a complete IMU calibration line. The IMU mounting stays."));
+    assert(strstr(output, "\nFollowing: the hand copies your fingers. s = stop\n"));
+    for (unsigned i = 0; i < packet_count; i++) {
+        assert((packets[i].p.valid & FINGER_ALL_VALID) == (packets[i].t < 1000U ? 0U : 0x15U));
+    }
+    printf("PASS: glove loop with both calibrations built in takes an IMU calibration from the terminal and "
+           "still follows after 1 s\n");
+    return 0;
+#elif defined(GLOVE_IMU)
+    /* The IMU's roll and pitch ride in every packet once it has a reading;
+       z, t and i go to the IMU, other keys to the glove as before. */
+    type_at(200, "zitc");
+    run(2500);
+    assert(strstr(output, "Built-in calibration: none\nBuilt-in IMU calibration: none\n"));
+    assert(strstr(output, "IMU on SDA P0.5 and SCL P0.11") && strstr(output, "IMU: found LSM303AGR at 0x19"));
+    assert(strcmp(imu_keys, "zit") == 0 && strstr(output, "Calibration: the hand closes all five fingers"));
+    unsigned before = 0, both = 0, pitch_only = 0;
+    for (unsigned i = 0; i < packet_count; i++) {
+        const finger_packet_t *p = &packets[i].p;
+        const uint8_t angles = p->valid & (FINGER_PKT_ROLL | FINGER_PKT_PITCH);
+        if (packets[i].t < 600U) {
+            assert(angles == 0U && p->roll_ddeg == 0 && p->pitch_ddeg == 0);
+            before++;
+        } else if (packets[i].t < 1500U) {
+            assert(angles == (FINGER_PKT_ROLL | FINGER_PKT_PITCH) && p->roll_ddeg == 123 && p->pitch_ddeg == -456);
+            both++;
+        } else {
+            assert(angles == FINGER_PKT_PITCH && p->roll_ddeg == 0 && p->pitch_ddeg == -456);
+            pitch_only++;
+        }
+    }
+    assert(before >= 11U && both >= 17U && pitch_only >= 19U);
+    assert(strstr(output, "| no IMU") && strstr(output, "| roll 12 pitch -46") && strstr(output, "| roll -- pitch -46"));
+    printf("PASS: glove loop with the IMU sends roll and pitch in the finger packets, shows them, and passes "
+           "z, t and i to the IMU\n");
+    return 0;
+#endif
+#ifdef FLEX_CALIBRATION_FILE
+    /* Built with a calibration file: it says which, and follows it 1 s later
+       without Enter (time for the glove terminal to send a newer one). */
+    run(2000);
+    assert(strstr(output, "Built-in calibration: calibration/glove/test.h\n"
+                          "Calibration calibration/glove/test.h (thumb middle pinky): following in 1 s, unless "
+                          "the glove terminal sends a newer saved calibration first. s = stop, Enter = follow now"));
+    assert(strstr(output, "\nFollowing: the hand copies your fingers. s = stop\n"));
     assert(packet_count >= 38U);
-    for (unsigned i = 0; i < packet_count; i++) { assert(packets[i].p.valid == 0x15U); }
+    for (unsigned i = 0; i < packet_count; i++) {
+        assert(packets[i].p.valid == (packets[i].t < 1000U ? 0U : 0x15U));
+    }
     assert(strstr(output, "-> hand closed % T") && strstr(output, " I-- "));
-    printf("PASS: glove loop built with a calibration file follows it from startup\n");
+
+    /* A calibration sent in that second (the newest saved one) is used instead,
+       and followed at once. */
+    static char newer[LINE_SIZE];
+    snprintf(newer, sizeof(newer), "#define FLEX_CALIBRATION { { 0, 0, 0, 0, 0, 0 }, { 1, 0.3, -0.3, 0.4, 2000, "
+             "460 }, { 0, 0, 0, 0, 0, 0 }, { 0, 0, 0, 0, 0, 0 }, { 0, 0, 0, 0, 0, 0 } }\r");
+    type_at(300, newer);
+    run(2000);
+    assert(strstr(output, "Calibration loaded. Calibrated fingers: index."));
+    assert(!strstr(output, "\nFollowing: the hand copies your fingers. s = stop\n"));
+    for (unsigned i = 0; i < packet_count; i++) {
+        if (packets[i].t >= 400U) { assert(packets[i].p.valid == 0x02U); }
+    }
+
+    /* s in that second: it stays stopped. Enter: it follows at once. */
+    type_at(300, "s");
+    run(2000);
+    for (unsigned i = 0; i < packet_count; i++) { assert(packets[i].p.valid == 0U); }
+    type_at(300, "\r");
+    run(2000);
+    for (unsigned i = 0; i < packet_count; i++) {
+        if (packets[i].t >= 400U) { assert(packets[i].p.valid == 0x15U); }
+    }
+    printf("PASS: glove loop built with a calibration file follows it 1 s after startup, unless a newer one "
+           "is sent, s or Enter is pressed\n");
     return 0;
 #endif
 
@@ -227,6 +365,7 @@ int main(void)
         assert(packets[i].t - packets[i - 1U].t == 50U && packets[i].p.seq == (uint8_t)(packets[i - 1U].p.seq + 1U));
         assert(packets[i].p.valid == 0U);
     }
+    assert(strstr(output, "Built-in calibration: none\n"));
     assert(strstr(output, "Not calibrated: calibration/glove/ had no calibration when this was built. c = calibrate, "
                           "1-5 = calibrate one finger (1 thumb .. 5 pinky), s = stop") &&
            strstr(output, "press c to calibrate"));

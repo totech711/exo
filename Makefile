@@ -131,23 +131,33 @@ TRACK_STEP_MS ?= 50
 TRACK_STEP_OVERLAP_MS ?= 40
 # DEMO=track holds after this long (ms) without a valid packet.
 TRACK_LINK_HOLD_MS ?= 250
-# The glove's IMU (LSM303 accelerometer on SDA P0.5 / SCL P0.11, software I2C)
-# gives the hand's roll and pitch, read on this board for
-# now (context/imu.md). DEMO=imu tests it with the arm at home, no cameras or
-# XBee. IMU=1 with DEMO=track takes roll and pitch from it instead of the camera
-# board; 0 = from the camera board.
-IMU ?= 0
+# DEMO=track: where the hand's roll (servo 2) and pitch (servo 3) come from
+# (context/imu.md). glove: the glove's IMU, in the finger packets the glove board
+# broadcasts; camera: the camera board's wrist band markers; imu: an LSM303 wired
+# to this board (SDA P0.5, SCL P0.11). DEMO=imu tests glove or imu with the arm
+# at home, no cameras.
+ORIENT ?= glove
+# With ORIENT=glove or imu: 1 uses the glove's roll as it is (library/hand_tilt.h);
+# -1 turns the arm's hand the other way, if it turns opposite to yours with the
+# IMU calibrated. Only the arm board needs flashing after changing it.
+IMU_ROLL_SIGN ?= 1
+ifneq ($(filter -1 1,$(IMU_ROLL_SIGN)),$(IMU_ROLL_SIGN))
+$(error IMU_ROLL_SIGN must be -1 or 1)
+endif
+DEFINES+=IMU_ROLL_SIGN=$(IMU_ROLL_SIGN)
 # Fingertip force sensors (P14.0-P14.2) light the user LEDs on contact, alongside
 # the demo: 1 = on, 0 = off. Off for DEMO=rob, which uses LED1 itself.
 ifeq ($(DEMO),rob)
 FSR ?= 0
 endif
 FSR ?= 1
-# A finger counts as released at or below this ADC reading (of 4095); contact is
-# above the boundary in design.modus (400). The gap keeps the LEDs from flickering.
-FSR_RELEASE_COUNTS ?= 300
+# A finger counts as in contact above FSR_CONTACT_COUNTS (ADC counts of 4095) and
+# released at FSR_RELEASE_COUNTS or below. The gap keeps the LEDs from flickering.
+# fsr_init() sets the contact threshold, replacing the 400 in design.modus.
+FSR_CONTACT_COUNTS ?= 250
+FSR_RELEASE_COUNTS ?= 150
 ifeq ($(FSR),1)
-DEFINES+=APP_FSR FSR_RELEASE_COUNTS=$(FSR_RELEASE_COUNTS)
+DEFINES+=APP_FSR FSR_CONTACT_COUNTS=$(FSR_CONTACT_COUNTS) FSR_RELEASE_COUNTS=$(FSR_RELEASE_COUNTS)
 else ifneq ($(FSR),0)
 $(error FSR must be 0 or 1)
 endif
@@ -180,16 +190,27 @@ else ifeq ($(DEMO),track)
 DEFINES+=APP_TRACK ARM_UART_HW=$(ARM_UART) ARM_SPEED_DEG_S=$(ARM_SPEED_DEG_S) TRACK_DEADBAND_MM=$(TRACK_DEADBAND_MM)
 DEFINES+=TRACK_STEP_MS=$(TRACK_STEP_MS) TRACK_STEP_OVERLAP_MS=$(TRACK_STEP_OVERLAP_MS) TRACK_LINK_HOLD_MS=$(TRACK_LINK_HOLD_MS)
 DEFINES+=ARM_HAND_PALM_DOWN_PITCH_DEG=$(ARM_HAND_PALM_DOWN_PITCH_DEG)
-ifeq ($(IMU),1)
+ifeq ($(ORIENT),glove)
+DEFINES+=APP_ORIENT_GLOVE
+else ifeq ($(ORIENT),imu)
 DEFINES+=APP_IMU
-else ifneq ($(IMU),0)
-$(error IMU must be 0 or 1)
+else ifneq ($(ORIENT),camera)
+$(error ORIENT must be glove, camera or imu)
 endif
 else ifeq ($(DEMO),imu)
-# The arm at home turns and tilts its hand with the glove IMU; no cameras or XBee
-DEFINES+=APP_TRACK APP_IMU APP_IMU_TEST ARM_UART_HW=$(ARM_UART) ARM_SPEED_DEG_S=$(ARM_SPEED_DEG_S)
+# The arm at home turns and tilts its hand with the glove IMU; no cameras.
+# ORIENT=glove (the default): roll and pitch from the glove board's packets over
+# XBee. ORIENT=imu: from an LSM303 wired to this board, no XBee.
+DEFINES+=APP_TRACK APP_IMU_TEST ARM_UART_HW=$(ARM_UART) ARM_SPEED_DEG_S=$(ARM_SPEED_DEG_S)
 DEFINES+=TRACK_STEP_MS=$(TRACK_STEP_MS) TRACK_STEP_OVERLAP_MS=$(TRACK_STEP_OVERLAP_MS)
 DEFINES+=ARM_HAND_PALM_DOWN_PITCH_DEG=$(ARM_HAND_PALM_DOWN_PITCH_DEG)
+ifeq ($(ORIENT),glove)
+DEFINES+=APP_ORIENT_GLOVE
+else ifeq ($(ORIENT),imu)
+DEFINES+=APP_IMU
+else
+$(error DEMO=imu needs ORIENT=glove (the glove's packets) or ORIENT=imu (an LSM303 on this board))
+endif
 else ifeq ($(DEMO),ik)
 DEFINES+=APP_IK_TEST ARM_UART_HW=$(ARM_UART) ARM_SPEED_DEG_S=$(ARM_SPEED_DEG_S)
 ifeq ($(IK_INPUT_MODE),polar)

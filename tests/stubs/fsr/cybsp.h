@@ -11,7 +11,8 @@
 #define CYBSP_USER_LED2_PIN  8U
 
 #define VADC_G0_SR0_IRQN 18
-#define VADC_G0_UPPER_BOUND_VALUE 400U  /* design.modus's contact boundary */
+#define VADC_G0_LOWER_BOUND_VALUE 0U
+#define VADC_G0_UPPER_BOUND_VALUE 400U  /* design.modus's boundary, replaced by FSR_CONTACT_COUNTS */
 #define VADC_G0_SR0_INTERRUPT_HANDLER test_vadc_g0_sr0_handler
 
 void test_vadc_g0_sr0_handler(void);

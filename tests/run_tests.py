@@ -59,6 +59,14 @@ with tempfile.TemporaryDirectory(prefix="exo-servo-test-") as directory:
     ], check=True)
     subprocess.run([str(executable)], check=True)
 
+    executable = Path(directory) / "test_hand_imu"
+    subprocess.run(compiler + [
+        "-std=c99", "-Wall", "-Wextra", "-Werror", "-I", str(root),
+        str(root / "library/hand_imu.c"), str(root / "library/lsm303.c"), str(root / "library/hand_tilt.c"),
+        str(root / "tests/test_hand_imu.c"), "-o", str(executable), "-lm",
+    ], check=True)
+    subprocess.run([str(executable)], check=True)
+
     executable = Path(directory) / "test_i2c_master"
     subprocess.run(compiler + [
         "-std=c99", "-Wall", "-Wextra", "-Werror", "-DI2C_MASTER_TEST", "-I", str(root),
@@ -213,13 +221,15 @@ with tempfile.TemporaryDirectory(prefix="exo-servo-test-") as directory:
         subprocess.run([str(executable)], check=True)
 
     executable = Path(directory) / "test_track"
-    subprocess.run(compiler + [
-        "-std=c99", "-Wall", "-Wextra", "-Werror",
-        "-I", str(root / "tests/stubs"), "-I", str(root), "-DAPP_TRACK",
-        str(root / "modules/track.c"), str(root / "tests/test_track.c"),
-        "-o", str(executable), "-lm",
-    ], check=True)
-    subprocess.run([str(executable)], check=True)
+    # ORIENT=glove also with the arm's roll reversed (IMU_ROLL_SIGN=-1).
+    for orient in [[], ["-DAPP_ORIENT_GLOVE"], ["-DAPP_ORIENT_GLOVE", "-DIMU_ROLL_SIGN=-1"]]:
+        subprocess.run(compiler + [
+            "-std=c99", "-Wall", "-Wextra", "-Werror",
+            "-I", str(root / "tests/stubs"), "-I", str(root), "-DAPP_TRACK", *orient,
+            str(root / "modules/track.c"), str(root / "tests/test_track.c"),
+            "-o", str(executable), "-lm",
+        ], check=True)
+        subprocess.run([str(executable)], check=True)
 
     executable = Path(directory) / "test_ik_step"
     # The last one: a hand whose palm faces along servo 2's axis (palm down 90
@@ -235,11 +245,22 @@ with tempfile.TemporaryDirectory(prefix="exo-servo-test-") as directory:
         ], check=True)
         subprocess.run([str(executable)], check=True)
 
+    executable = Path(directory) / "test_imu_glove"
+    for sign in ["1", "-1"]:
+        subprocess.run(compiler + [
+            "-std=c99", "-Wall", "-Wextra", "-Werror",
+            "-I", str(root / "tests/stubs"), "-I", str(root),
+            "-DAPP_TRACK", "-DAPP_IMU_TEST", "-DAPP_ORIENT_GLOVE", "-DARM_SPEED_DEG_S=60", f"-DIMU_ROLL_SIGN={sign}",
+            str(root / "modules/imu.c"), str(root / "tests/test_imu_glove.c"), "-o", str(executable), "-lm",
+        ], check=True)
+        subprocess.run([str(executable)], check=True)
+
     executable = Path(directory) / "test_xbee_rx"
     subprocess.run(compiler + [
         "-std=c99", "-Wall", "-Wextra", "-Werror",
         "-I", str(root / "tests/stubs"), "-I", str(root), "-DAPP_TRACK",
         str(root / "modules/xbee.c"), str(root / "library/track_packet.c"),
+        str(root / "library/finger_packet.c"),
         str(root / "tests/test_xbee_rx.c"), "-o", str(executable),
     ], check=True)
     subprocess.run([str(executable)], check=True)
@@ -262,12 +283,12 @@ with tempfile.TemporaryDirectory(prefix="exo-servo-test-") as directory:
         "-I", str(root / "tests/stubs/fsr"), "-I", str(root / "modules"),
         str(root / "modules/fsr.c"), str(root / "tests/test_fsr.c"), "-o", str(executable),
     ]
-    for settings in [[], ["-DFSR_RELEASE_COUNTS=350"]]:
+    for settings in [[], ["-DFSR_RELEASE_COUNTS=200"], ["-DFSR_CONTACT_COUNTS=400", "-DFSR_RELEASE_COUNTS=300"]]:
         subprocess.run(fsr_build + settings, check=True)
         subprocess.run([str(executable)], check=True)
-    # A release threshold at or above the contact boundary (400) must not build.
-    refused = subprocess.run(fsr_build + ["-DFSR_RELEASE_COUNTS=400"], capture_output=True, text=True)
-    assert refused.returncode != 0 and "FSR_RELEASE_COUNTS must be below" in refused.stderr, refused.stderr
+    # A release threshold at or above the contact threshold must not build.
+    refused = subprocess.run(fsr_build + ["-DFSR_RELEASE_COUNTS=250"], capture_output=True, text=True)
+    assert refused.returncode != 0 and "FSR_RELEASE_COUNTS must be below FSR_CONTACT_COUNTS" in refused.stderr, refused.stderr
 
     subprocess.run(["python3", "-m", "unittest", "-q", str(root / "tests/test_camera_terminal.py")], check=True)
 
@@ -309,7 +330,11 @@ with tempfile.TemporaryDirectory(prefix="exo-servo-test-") as directory:
     calibration = Path(directory) / "calibration"
     (calibration / "glove").mkdir(parents=True)
     (calibration / "glove" / "test.h").write_text(f"#define FLEX_CALIBRATION {saved}\n")
-    for settings in [[], ['-DFLEX_CALIBRATION_FILE="glove/test.h"', "-I", str(calibration)]]:
+    (calibration / "imu").mkdir()
+    (calibration / "imu" / "test.h").write_text("#define IMU_MOUNT { 0, 1, 0, -1, 0, 0, 0, 0, 1 }\n")
+    for settings in [[], ['-DFLEX_CALIBRATION_FILE="glove/test.h"', "-I", str(calibration)], ["-DGLOVE_IMU"],
+                     ["-DGLOVE_IMU", '-DFLEX_CALIBRATION_FILE="glove/test.h"', '-DIMU_CALIBRATION_FILE="imu/test.h"',
+                      "-I", str(calibration)]]:
         subprocess.run(compiler + [
             "-std=gnu99", "-Wall", "-Wextra", "-Werror", *settings, *glove_includes,
             *glove_sources, str(root / "tests/test_glove_loop.c"), "-o", str(executable), "-lm",

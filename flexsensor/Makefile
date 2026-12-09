@@ -111,12 +111,25 @@ FLEX_CAL_SAMPLES ?= 10
 FLEX_MIN_SPAN ?= 100
 # DEMO=glove smoothing, above 0 up to 1: lower is smoother but slower, 1 is off.
 FLEX_EMA_ALPHA ?= 0.5
+# DEMO=glove: 1 = read the LSM303 IMU on the back of the glove (SDA P0.5, SCL
+# P0.11) and send the hand's roll and pitch to the arm board in the finger
+# packets (context/imu.md); 0 = fingers only.
+IMU ?= 1
+# DEMO=glove IMU mounting built in: a file in calibration/imu/ (saved there by
+# scripts/glove-terminal.py after z or t), picked as for the finger calibration:
+# the most recent. Set it to another file's name, or to none for the default
+# mounting (chip flat, x arrow toward the fingers).
+IMU_CALIBRATION_DIR=../calibration/imu
+IMU_CALIBRATION_FILE ?= $(notdir $(firstword $(lastword $(sort $(wildcard $(IMU_CALIBRATION_DIR)/[0-9]*.h))) \
+                         $(sort $(wildcard $(IMU_CALIBRATION_DIR)/*.h))))
 # DEMO=glove calibration built in, and followed at startup: a file in
 # calibration/glove/ (saved there by scripts/glove-terminal.py). The default is
-# main.h, or else the first file there by name. Set it to another file's name to
-# start with that one, or to none to start uncalibrated.
+# the most recent: files are named by the time they were saved
+# (2026-12-09_15-42-10.h), so that is the last of those by name. Without any, the
+# first .h file there by name. Set it to another file's name to start with that
+# one, or to none to start uncalibrated.
 FLEX_CALIBRATION_DIR=../calibration/glove
-FLEX_CALIBRATION_FILE ?= $(notdir $(firstword $(wildcard $(FLEX_CALIBRATION_DIR)/main.h) \
+FLEX_CALIBRATION_FILE ?= $(notdir $(firstword $(lastword $(sort $(wildcard $(FLEX_CALIBRATION_DIR)/[0-9]*.h))) \
                           $(sort $(wildcard $(FLEX_CALIBRATION_DIR)/*.h))))
 FLEX_SENSOR_ID ?= 2
 FLEX_ADC_GROUP ?= VADC_G0
@@ -131,6 +144,20 @@ DEFINES+=APP_GLOVE FLEX_CAL_LEVELS=$(FLEX_CAL_LEVELS) FLEX_CAL_SAMPLES=$(FLEX_CA
 DEFINES+=FLEX_MIN_SPAN=$(FLEX_MIN_SPAN) FLEX_EMA_ALPHA=$(FLEX_EMA_ALPHA)
 SOURCES+=../library/finger_packet.c
 INCLUDES+=../library
+ifeq ($(IMU),1)
+DEFINES+=GLOVE_IMU
+SOURCES+=../library/hand_imu.c ../library/lsm303.c ../library/hand_tilt.c ../library/i2c_master.c
+ifneq ($(filter-out none,$(IMU_CALIBRATION_FILE)),)
+ifeq ($(wildcard $(IMU_CALIBRATION_DIR)/$(IMU_CALIBRATION_FILE)),)
+$(error IMU_CALIBRATION_FILE: no $(IMU_CALIBRATION_FILE) in calibration/imu)
+endif
+# glove.c includes it as "imu/<name>", found through ../calibration.
+DEFINES+=IMU_CALIBRATION_FILE='"imu/$(IMU_CALIBRATION_FILE)"'
+INCLUDES+=../calibration
+endif
+else ifneq ($(IMU),0)
+$(error IMU must be 0 or 1)
+endif
 ifneq ($(filter-out none,$(FLEX_CALIBRATION_FILE)),)
 ifeq ($(wildcard $(FLEX_CALIBRATION_DIR)/$(FLEX_CALIBRATION_FILE)),)
 $(error FLEX_CALIBRATION_FILE: no $(FLEX_CALIBRATION_FILE) in calibration/glove)

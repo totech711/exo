@@ -3,24 +3,43 @@
 An LSM303 on the back of the glove gives the hand's roll (servo 2) and pitch
 (servo 3) from gravity. The camera board then only needs the hand's position, so
 the wrist band's roll and tilt markers are no longer needed. Written December 9,
-2026. For now the IMU is wired to the **arm board**; later it moves to the glove
-board (see the end).
+2026.
 
-## Wiring
+The **glove board** reads the IMU and puts the angles in the finger packets it
+already sends every 50 ms. Its XBee **broadcasts** them, so both receivers get
+the same packet:
 
-| LSM303 breakout | Arm board (XMC4700 Relax Kit) |
+- the **hand board** (`DEMO=fingers`) moves the fingers and ignores the angles;
+- the **arm board** (`DEMO=track`, `ORIENT=glove`, the default) takes roll and
+  pitch from them, and the position from the camera board as before.
+
+```text
+glove board --broadcast--> hand board (fingers)
+     |                \-> arm board (roll, pitch)
+camera board ----------> arm board (position)
+```
+
+**Reflash all three:** the glove (new packet), the hand (reads the longer packet;
+older hand firmware rejects it) and the arm.
+
+## Wiring (glove board)
+
+| LSM303 breakout | Glove board (XMC4700 Relax Kit, `flexsensor/`) |
 | --- | --- |
 | SDA | P0.5 |
 | SCL | P0.11 |
 | VIN / VCC | 3.3 V |
 | GND | GND |
 
+The same two pins work on the arm board, for testing there (`DEMO=imu`, or
+`DEMO=track ORIENT=imu`).
+
 The I2C runs at 100 kHz in software: the CPU toggles the two pins itself. On the
-XMC4700, P0.5 and P0.11 connect only to USIC1 channel 0, and that channel is the
-arm board's servo bus (on P2.14), so the hardware I2C can't be used on these
-pins. A reading takes 0.85 ms of CPU time every 10 ms. SDA and SCL need pull-ups to 3.3 V.
-The common LSM303 breakouts have them; for a bare chip, add 4.7 kΩ from each line
-to 3.3 V. On wires longer than about 50 cm, twist SDA and SCL each with a GND wire.
+XMC4700, P0.5 and P0.11 connect only to USIC1 channel 0, which is the arm
+board's servo bus, so the I2C is done in software on every board. A reading takes
+0.85 ms of CPU time every 10 ms. SDA and SCL need pull-ups to 3.3 V. The common
+LSM303 breakouts have them; for a bare chip, add 4.7 kΩ from each line to 3.3 V.
+On wires longer than about 50 cm, twist SDA and SCL each with a GND wire.
 
 The firmware probes the chip on its own and prints which one it found:
 
@@ -35,17 +54,66 @@ Each one is set to 100 readings a second at ±2 g. The magnetometer is not used,
 since the servo motors would disturb it, and which way the hand points
 (heading) isn't needed anyway: the base turns with the hand's position.
 
+## XBee setup (broadcast)
+
+Set these in XCTU:
+
+| XBee | CH and ID | DH / DL |
+| --- | --- | --- |
+| Glove | the same on all four | **0 / FFFF** (broadcast) |
+| Camera | the same on all four | the arm XBee's SH / SL |
+| Hand, arm | the same on all four | (they only receive) |
+
+All four stay at 9600 baud. This needs the **802.15.4** firmware (XBee Series 1,
+or an XBee 3 set to 802.15.4), where a broadcast is one radio frame. The Zigbee
+firmware limits broadcasts to far fewer than 20 a second, so the arm and the hand
+would miss most packets.
+
+The arm board's XBee now delivers both streams: camera 18 bytes and glove 22
+bytes every 50 ms, about 83% of what 9600 baud carries. If the arm terminal shows
+fewer `packets/s` than before, raise every XBee (`BD`) and every board's XBee
+UART to 19200 together.
+
 ## Run it
 
-- `DEMO=imu`: the arm goes home, then servo 2 turns and servo 3 tilts its hand
-  with the glove. No cameras or XBee. Every 500 ms the arm terminal prints the
-  roll, the pitch and the reading's size in g (about 1.00 when still).
-- `DEMO=track IMU=1`: normal tracking. The position still comes from the camera
-  board, but roll and pitch come from the IMU, and the packet's roll and pitch
-  are ignored.
+- **Glove board**: `DEMO=glove` in `flexsensor/` (the default) with `IMU ?= 1`
+  (the default; `IMU=0` sends fingers only). Its status line ends with
+  `| roll 12 pitch -3`, `| roll -- pitch 70` (fingers too steep for roll) or
+  `| no IMU`.
+- **Arm board**: `DEMO=track` with `ORIENT ?= glove` in the root `Makefile`.
+  It prints `glove packets with roll and pitch received` when they start, and
+  says when they stop. Every status line ends with what the glove sends:
+  `| glove roll 12 pitch -3`, `| glove roll -- pitch 70`,
+  `| glove: no IMU reading` (packets come, but the glove has no reading) or
+  `| no glove packets`. For example
+  `not following; holding the position (camera A: no ball, camera B: no ball) | glove roll 12 pitch -3`.
 
-Set these in `Makefile` (`DEMO ?= imu`, or `DEMO ?= track` with `IMU ?= 1`), or
-pass them to `make`.
+  While the arm holds its position, the hand still turns and tilts with the
+  glove. That covers the band out of view or out of the tracking range, **s**
+  pressed in the camera terminal, and no camera packets. The arm stays where it
+  stopped, not where it was going; only servos 2 and 3 move. Its report then
+  reads `holding at 117 30 43 mm, roll 30 pitch -15, turning the hand` (or
+  `hand there`). Before the cameras have seen the band once, the arm has no
+  position yet, so nothing moves. With `ORIENT=camera`, roll and pitch come from
+  the band, so the whole arm holds as before.
+  The other settings:
+  - `ORIENT=camera`: the camera board's wrist band markers, as before.
+  - `ORIENT=imu`: an LSM303 wired to the arm board itself.
+- **Arm at home, no cameras**: `DEMO=imu` (the root `Makefile`'s default). The
+  arm goes home, then servo 2 turns and servo 3 tilts its hand with the glove.
+  This is the quickest way to test the IMU:
+  - `ORIENT=glove` (the default): roll and pitch from the glove board's packets
+    over XBee. Every 500 ms the arm terminal prints
+    `glove roll 12 pitch -3, 20 packets/s; arm there`. If no glove packet comes
+    in 3 s, it says why it thinks so (no bytes at all, or bytes but no glove
+    packet), and again every 5 s.
+  - `ORIENT=imu`: the LSM303 wired to the arm board, no XBee. Every 500 ms it
+    prints the roll, the pitch and the reading's size in g (about 1.00 when
+    still).
+
+  To flash only the arm with it, open `exo.arm-glove.local.code-workspace` and
+  choose **Exo: Launch (JLink)**: it uses the arm's probe and the `Makefile`'s
+  `DEMO`. (**Exo: Arm + Glove** always builds the arm with `DEMO=track`.)
 
 ## Signs
 
@@ -55,27 +123,88 @@ As seen from behind your forearm, looking toward the fingertips:
   the arm's servo 2 up. Counterclockwise is −. Palm down is 0.
 - **Pitch +** = fingers up. Level is 0.
 
+If the IMU is calibrated (the glove terminal reads roll + for your clockwise turn)
+but the arm's hand still turns the opposite way, set `IMU_ROLL_SIGN ?= -1` in the
+root `Makefile` and reflash only the arm.
+
 If the fingers point within 20° of straight up or down, the roll can't be told
-from gravity, so the arm holds its last roll until the fingers come back.
+from gravity. The glove then leaves the roll out of the packet, and the arm holds
+its last roll until the fingers come back.
 
-## Calibrate the mounting (keys in the arm terminal)
+## Calibrate the mounting (keys in the glove terminal)
 
-Out of the box, the firmware assumes the chip lies flat on the back of the hand,
-with its printed **x arrow toward the fingers** and its top facing out. Mounted
-any other way, calibrate it in two poses:
+The firmware assumes the chip lies flat on the back of the hand, top facing out,
+with its printed **+x label toward the wrist** (along the forearm) and **+y to
+your right**, as mounted since December 9, 2026. That is `TILT_FINGERS_X` -1 and
+`TILT_FINGERS_Y` 0 in [library/hand_tilt.h](../library/hand_tilt.h): the
+fingers' direction in the chip's labels. Change them there if the chip is
+remounted (for example 1 and 0 for +x toward the fingers), then reflash the
+glove.
 
-1. Hold the palm down and level, then press **z**. Hold still for 0.3 s. Roll
-   and pitch now read 0 there.
-2. Tilt the fingers up about 45° without turning the hand, then press **u**.
-   This sets which way the fingers point. It must be at least 15° from level.
+1. **Lay the hand flat** (palm down and level) and press **z**. Hold still for
+   0.3 s. Roll and pitch now read 0 there. For a chip mounted as above, even if
+   it sits a little tilted, this is the whole calibration. z takes the fingers'
+   direction from the mounting above, not from the calibration in use, so it
+   also fixes a saved calibration whose direction is wrong.
+2. Only if the chip is turned some other way: then tilt the fingers up about 45°
+   without turning the hand, and press **t**. This sets which way the fingers
+   point. It must be at least 15° from level. Such a chip needs z and t together
+   each time: z alone goes back to the mounting above.
 
-The terminal prints a line like `#define IMU_MOUNT { ... }`. Paste it into
-[modules/imu_mount.h](../modules/imu_mount.h) to keep it after a reset. Press
-**i** at any time to show the chip, the mounting and the angles.
+Before December 9, 2026 the firmware assumed the +x label toward the fingers.
+With this chip's +x toward the wrist, z alone then got the fingers' direction
+backwards, so roll and pitch both read reversed and the arm's hand turned the
+opposite way. Calibrations saved then (`calibration/imu/2026-12-09_09-21-02.h`)
+have that fault: press z once with the new glove firmware to save a good one.
+
+(**c** in the glove terminal is the finger calibration, so the IMU uses **z**.)
+
+After z, and again after t, the glove prints a `#define IMU_MOUNT { ... }` line.
+The [glove terminal](../scripts/glove-terminal.py) saves it as a new file in
+[calibration/imu/](../calibration/imu/README.md), named by the time, exactly as
+it saves the finger calibrations in `calibration/glove/`:
+
+- each F5 builds the glove with the most recent file in each folder;
+- when the glove restarts while the terminal runs, the terminal sends the most
+  recent of each if the glove was built with an older one;
+- to go back, delete (or move away) the newer files.
+
+Press **i** at any time to show the chip, the mounting and the angles.
+
+The same keys work in the arm terminal for `DEMO=imu`, where you paste the
+printed line into [modules/imu_mount.h](../modules/imu_mount.h) yourself. The
+glove's other keys (c, Enter, 1–5, b, a, u, s, #) are unchanged.
+
+## Order of work
+
+1. **Exo: Hand + Glove** (F5): calibrate the fingers (**c**, Enter at each
+   pose, Enter) and the IMU (**z**) in the glove terminal.
+2. **Exo: Arm + Glove** (F5): flashes the arm (`DEMO=track`, roll and pitch from
+   the glove) and the glove again, built with the most recent finger and IMU
+   calibrations. The camera board, flashed earlier with **Exo: Arm + Camera**,
+   only needs power.
+
+Each launch needs its two boards plugged in; set it up once with
+`python3 scripts/setup-dual-debug.py --pair glove` and `--pair arm-glove`.
 
 If the hand moves during a capture (more than 4°), the board asks you to repeat
-it. If the u pose is turned by mistake, every reading is off by up to about that
+it. If the t pose is turned by mistake, every reading is off by up to about that
 much (5° turned: pitch up to 5° off, roll up to 9° off), so keep it straight.
+
+## Packet
+
+[library/finger_packet.h](../library/finger_packet.h), 22 bytes:
+
+```text
+A5 5A | 46 | seq | 0F | valid | thumb index middle ring pinky (u16 LE, 0..1000) | roll pitch (i16 LE) | checksum u16
+```
+
+- Bits 0–4 of `valid` mark the fingers.
+- Bit 5 (`FINGER_PKT_ROLL`) marks the roll and bit 6 (`FINGER_PKT_PITCH`) the
+  pitch, in tenths of a degree (roll ±1800, pitch ±900). Each angle is 0 when
+  its bit is clear.
+- The receivers still accept the 18-byte packets of older glove firmware, which
+  carry no angles.
 
 ## Limits
 
@@ -88,17 +217,20 @@ slowing down.
   size, so the gating can't catch it. Only the 150 ms smoothing helps, about
   halving it. A brisk 10 cm move in 0.5 s reads about 8° off, briefly (14° without
   smoothing).
-- **Turns lag** by about 150 ms (63% there after 150 ms, within 1° after a second).
+- **Turns lag** by about 150 ms (63% there after 150 ms, within 1° after a second),
+  plus up to 50 ms for the next packet.
 
 Slow, deliberate motions work best. Tune with `TILT_FILTER_MS` and
 `TILT_MAX_ACCEL` ([library/hand_tilt.h](../library/hand_tilt.h)): longer is
 steadier but lags more.
 
-If the chip stops answering for 5 readings in a row, the arm holds its last roll
-and pitch. The board then looks for the chip again every 2 s. A miswired chip
-doesn't hang the board: a line that stays low fails the transfer within about
-0.2 ms. A chip left holding SDA low (the board reset in the middle of a read)
-gets up to 9 clocks to let go before the next transfer.
+If the chip stops answering for 5 readings in a row, the glove leaves roll and
+pitch out of its packets, and the arm holds the last ones. The glove looks for
+the chip again every 2 s. If the glove's packets stop for 1 s, the arm also
+holds and says so. A miswired chip doesn't hang the board: a line that stays low
+fails the transfer within about 0.2 ms. A chip left holding SDA low (the board
+reset in the middle of a read) gets up to 9 clocks to let go before the next
+transfer.
 
 ## Files
 
@@ -106,21 +238,17 @@ gets up to 9 clocks to let go before the next transfer.
 | --- | --- |
 | [library/lsm303.c](../library/lsm303.c) | Finds and reads the chip; no hardware code |
 | [library/hand_tilt.c](../library/hand_tilt.c) | Mounting, smoothing, roll and pitch; no hardware code |
+| [library/hand_imu.c](../library/hand_imu.c) | The IMU on any board: polling, keys z/t/i, messages |
 | [library/i2c_master.c](../library/i2c_master.c) | Software I2C master on any two pins, with time limits |
-| [modules/imu.c](../modules/imu.c) | The arm board's IMU: keys, status, `DEMO=imu` |
-| [tests/test_imu.c](../tests/test_imu.c) | Host tests: each chip on a simulated bus, angles for any mounting, calibration, filter |
-| [tests/test_i2c_master.c](../tests/test_i2c_master.c) | Host test: the software I2C against a simulated LSM303 at the pin level |
+| [library/finger_packet.c](../library/finger_packet.c) | The glove's packet, with roll and pitch |
+| [flexsensor/source/glove.c](../flexsensor/source/glove.c) | The glove loop: reads the IMU, adds the angles to each packet |
+| [modules/xbee.c](../modules/xbee.c) | Arm receiver: camera and glove packets from one XBee |
+| [modules/track.c](../modules/track.c) | Arm tracking; `ORIENT` picks where roll and pitch come from |
+| [modules/imu.c](../modules/imu.c) | The IMU wired to the arm board: `DEMO=imu`, `ORIENT=imu` |
+| [tests/test_imu.c](../tests/test_imu.c) | Each chip on a simulated bus, angles for any mounting, calibration, filter |
+| [tests/test_hand_imu.c](../tests/test_hand_imu.c) | Finding the chip late or again, z and t calibration of a crooked chip |
+| [tests/test_i2c_master.c](../tests/test_i2c_master.c) | The software I2C against a simulated LSM303 at the pin level |
 
-## Moving it to the glove board later
-
-1. Add `../library/lsm303.c`, `../library/hand_tilt.c` and
-   `../library/i2c_master.c` to that board's `SOURCES`. If its SDA and SCL are not
-   P0.5 and P0.11, set `I2C_MASTER_SDA_PORT`/`_PIN` and `I2C_MASTER_SCL_PORT`/`_PIN`
-   ([library/i2c_master.c](../library/i2c_master.c) has the defaults).
-2. Do there what [modules/imu.c](../modules/imu.c) does: `i2c_master_init`,
-   `lsm303_init` with `i2c_master_write`/`i2c_master_read`, then every 10 ms
-   `lsm303_read`, `tilt_filter_update` and `tilt_angles`.
-3. Send the angles in the packet: `roll_ddeg` and `pitch_ddeg` in tenths of a
-   degree, with `TRACK_POS_ROLL` and `TRACK_POS_PITCH` set when valid (the roll only while the fingers are not too steep)
-   ([library/track_packet.h](../library/track_packet.h)). Build the arm with
-   `IMU=0`, so it uses the packet's angles again.
+`tests/test_glove_loop.c` (built with `GLOVE_IMU`), `tests/test_xbee_rx.c` and
+`tests/test_track.c` (built with `APP_ORIENT_GLOVE`) cover the angles from the
+glove's packets to the arm's steps.

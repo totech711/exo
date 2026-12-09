@@ -43,6 +43,11 @@ ik_step_t ik_step_to_xyz(float x, float y, float z, uint16_t period_ms, uint16_t
 ik_step_t ik_step_to_pose(float x, float y, float z, float roll_deg, float pitch_deg,
                           uint16_t period_ms, uint16_t move_ms);
 
+/* Where the wrist axis is now (mm), from the last commanded positions of the
+   base, shoulder and elbow. Stepping to it with ik_step_to_pose() moves only
+   the hand (servos 2 and 3). False before the first move. */
+bool ik_position(float *x, float *y, float *z);
+
 /* Prints the last commanded positions of servos 2..6. */
 void ik_print_position(void);
 

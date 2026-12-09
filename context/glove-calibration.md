@@ -7,7 +7,7 @@ glove board's terminal. The glove board then fits one curve per finger, so
 neither the sensors nor the hand's linkage need to be linear. One F5 builds,
 flashes and starts both boards. Every calibration is saved as a file in
 `calibration/glove/` (tracked by Git), and the glove starts following the main
-one, `main.h`, without Enter; see [saved calibrations](#saved-calibrations).
+one, the most recent, without Enter; see [saved calibrations](#saved-calibrations).
 
 This replaces the PC-script flows for normal use. Those flows
 ([human-hand calibration](human-hand-calibration.md),
@@ -19,13 +19,15 @@ measurements.
 | | Hand board (root project) | Glove board (`flexsensor/`) |
 | --- | --- | --- |
 | Mode | `DEMO=fingers` | `DEMO=glove` (the default there) |
-| J-Link | 591215224 (the hand board; the arm board is 591215250) | 591215248 (since December 7, 2026; was 591215250) |
-| Serial port | `/dev/cu.usbmodem0005912152241` | `/dev/cu.usbmodem0005912152481` |
+| J-Link | 591215224 (the hand board; the arm board is 591215250) | 591215290 (since December 9, 2026; was 591215248, before December 7 591215250) |
+| Serial port | `/dev/cu.usbmodem0005912152241` | `/dev/cu.usbmodem0005912152901` |
 | XBee | DOUT → **P5.1** (RX) | **P5.0** (TX) → DIN |
 
 Both XBee UARTs are USIC2 channel 0 at 9600 baud, 8N1, the same as the camera
-link. Configure the two XBees as a pair, and turn off the camera board so it does
-not transmit at the same time.
+link. The glove's XBee broadcasts (DH 0, DL FFFF), so the arm board gets the same
+packets for the hand's roll and pitch from the glove's IMU; see
+[glove IMU](imu.md#xbee-setup-broadcast). For the hand alone, two XBees paired
+with each other also work.
 
 The sensors are on the glove board's ADC group 0, the same channels the
 `exo_glove` branch used:
@@ -72,7 +74,7 @@ Open both terminals, one tab each. The glove's is a small terminal that saves
 each calibration (see **Keeping it** below); it needs only Python 3:
 
 ```bash
-lsof -t /dev/cu.usbmodem0005912152481 | xargs kill; sleep 1; python3 scripts/glove-terminal.py
+lsof -t /dev/cu.usbmodem0005912152901 | xargs kill; sleep 1; python3 scripts/glove-terminal.py
 ```
 
 ```bash
@@ -82,7 +84,7 @@ lsof -t /dev/cu.usbmodem0005912152241 | xargs kill; sleep 1; screen /dev/cu.usbm
 Each command first quits any program still using that port, such as an old
 screen session, then opens it. The glove terminal works like screen: keys go to
 the board, Ctrl+C or Ctrl+] quits. If the board's USB disappears, it waits for
-it to come back. `screen /dev/cu.usbmodem0005912152481 115200` still works,
+it to come back. `screen /dev/cu.usbmodem0005912152901 115200` still works,
 without the saving and loading.
 
 The glove terminal starts with "Glove: 5 flex sensors…" and the hand terminal
@@ -181,33 +183,30 @@ sensor or changing a divider resistor.
 ## Saved calibrations
 
 Calibrations are kept in `calibration/glove/`, one file each, tracked by Git
-(commit them like code). The glove terminal names them:
+(commit them like code). The glove terminal names each by the time it was
+saved, such as `2026-12-09_15-42-10.h`. Every calibration gets a new file, one
+finger (**1**–**5**) included; none is replaced. (Since December 9, 2026; this
+works the same as the arm's calibrations in `calibration/arm/`.)
 
-- `main.h` for the first one, when the folder has no calibration yet.
-- After that, the time it was saved, such as `2026-12-07_15-42-10.h`. Every
-  calibration gets a new file, one finger (**1**–**5**) included; none is
-  replaced.
+**Startup.** Each F5 builds the glove firmware with the most recent file (with
+no time-named file, the first `.h` by name, such as an older `main.h`). The board
+prints `Built-in calibration: calibration/glove/<file>` and follows it a second
+later, without Enter. If a newer calibration was saved since that F5, the glove
+terminal sends it in that second, so every restart uses the most recent one
+while the terminal runs (`--no-auto-load` turns that off). Any key but z, t and i
+in that second cancels the wait: **s** stays stopped, **Enter** follows now.
 
-**Startup.** Each F5 builds the glove firmware with `main.h`, or if there is
-none, the first file by name (the oldest). The board then follows it right
-away, without Enter: "Calibration calibration/glove/main.h (thumb index middle
-ring pinky): following". To start with a newer calibration, copy it over
-`main.h` and press F5:
-
-```bash
-cp calibration/glove/2026-12-07_15-42-10.h calibration/glove/main.h
-```
-
-To build with another file for one run, set `FLEX_CALIBRATION_FILE` in
+To go back to an older calibration, delete (or move away) the newer files. To
+build with another file for one run, set `FLEX_CALIBRATION_FILE` in
 `flexsensor/Makefile` to its name (or `none` to start uncalibrated).
 
 **Loading one while running.** In the glove terminal press **l**. It lists the
 saved files, numbered, and marks the one the board starts with. Type a name
 (`.h` optional) or its number and press Enter; Esc or an empty line cancels.
 The terminal sends that calibration to the board, which uses it and starts
-following: "Calibration loaded… Following". It lasts until the next reset;
-startup still uses `main.h`. **l** stays in the terminal, so it never reaches
-the board.
+following: "Calibration loaded… Following". It lasts until the next reset,
+when the most recent is loaded again. **l** stays in the terminal, so it never
+reaches the board.
 
 With screen instead of the glove terminal, nothing is saved or loaded: copy the
 printed line into a new file in `calibration/glove/` yourself. Typing or pasting
@@ -215,7 +214,7 @@ a whole calibration line and Enter loads it the same way.
 
 ## Follow
 
-With a calibration at startup the glove follows from the start; otherwise, or
+With a calibration at startup the glove follows after a second; otherwise, or
 after calibrating or **s**, press **Enter**. The glove sends each calibrated finger's closure (0 open to 1000
 closed) every 50 ms, smoothed with an EMA. The hand moves each finger toward its
 target at up to 200% of its travel per second. The glove status line shows the raw
@@ -303,18 +302,21 @@ other fingers 2100 → 600 µs.
 
 ## Packet
 
-`library/finger_packet.h`, 18 bytes, the same framing as the camera's position
+`library/finger_packet.h`, 22 bytes, the same framing as the camera's position
 packet:
 
 ```text
-A5 5A | 46 | seq | 0B | valid | thumb index middle ring pinky (u16 LE, 0..1000) | checksum u16
+A5 5A | 46 | seq | 0F | valid | thumb index middle ring pinky (u16 LE, 0..1000) | roll pitch (i16 LE) | checksum u16
 ```
 
 Bit *i* of `valid` marks finger *i* as a target. The hand holds the others.
+Bits 5 and 6 mark the IMU's roll and pitch, which only the arm board uses
+([glove IMU](imu.md#packet)). Packets from glove firmware before December 9,
+2026 are 18 bytes (length 0B, no angles) and are still accepted. The hand board
+must be reflashed to read the 22-byte packets.
 
-When the Pixy tracking (camera-test branch) and the glove are joined on one arm
-board, its single XBee receive interrupt must parse both packet types.
-`modules/finger_link.c` here and `modules/xbee.c` there each own that interrupt.
+The arm board's XBee receive interrupt (`modules/xbee.c`) parses camera and
+glove packets from the same bytes; `modules/finger_link.c` does the hand's.
 
 ## Verification, December 1–2, 2026
 
