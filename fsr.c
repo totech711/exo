@@ -11,8 +11,6 @@ void fsr_init(void){
     XMC_VADC_GROUP_ChannelSetEventInterruptNode(VADC_G0, 0, XMC_VADC_SR_GROUP_SR0);
     XMC_VADC_GROUP_ChannelSetEventInterruptNode(VADC_G0, 1, XMC_VADC_SR_GROUP_SR0);
     XMC_VADC_GROUP_ChannelSetEventInterruptNode(VADC_G0, 2, XMC_VADC_SR_GROUP_SR0);
-    XMC_VADC_GROUP_ChannelSetEventInterruptNode(VADC_G0, 3, XMC_VADC_SR_GROUP_SR0);
-    XMC_VADC_GROUP_ChannelSetEventInterruptNode(VADC_G0, 4, XMC_VADC_SR_GROUP_SR0);
     NVIC_SetPriority(VADC_G0_SR0_IRQN, 0x01);
     NVIC_EnableIRQ(VADC_G0_SR0_IRQN);
     XMC_VADC_GROUP_ScanTriggerConversion(VADC_G0);
