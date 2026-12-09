@@ -386,3 +386,24 @@ method guarantees detection of every possible error.
 [proposal-link-20]: https://media.digikey.com/pdf/Data%20Sheets/Optek%20PDFs/OVLFB3C7.pdf
 [proposal-link-21]: https://docs.google.com/spreadsheets/d/1Hmdl4gBbnHBrk0URPv5H-cXEbKB8mZ0-6Cifavx9r0s/edit?gid=0#gid=0
 [proposal-link-22]: https://docs.digi.com/resources/documentation/digidocs/pdfs/90002002.pdf
+
+## Flex-to-hand calibration
+
+On-board calibration (December 1, 2026): the glove board (`flexsensor/`,
+`DEMO=glove`) sends finger targets over XBee to the hand board (root
+`DEMO=fingers`). Pressing **c** in the glove terminal makes the hand close and open
+through 14 poses; you copy each one with Enter. Each finger then gets a
+divider-shaped curve. **Exo: Hand + Glove** builds and runs both boards. See
+[glove-calibration.md](glove-calibration.md).
+
+For human-mounted sensors, see [human-hand-calibration.md](human-hand-calibration.md).
+Root `DEMO=calibration-hand` runs `modules/calibration_hand.c`; the PC script
+`scripts/calibrate-hand.py` uses separate Enter presses to move the robot and
+capture each human-matched ADC-to-pulse mapping. The flex board still uses
+`DEMO=flex-cal`.
+
+See [flex-calibration.md](flex-calibration.md) for automatic two-board calibration.
+The robot uses root `DEMO=hand-cal`; the sensor board uses `DEMO=flex-cal` in
+`flexsensor/Makefile`. `scripts/calibrate-flex.py` sweeps one finger through small
+PWM steps and records fresh ADC-to-pulse pairs to CSV in both bending directions.
+Each physical sensor needs its own recorded curve.

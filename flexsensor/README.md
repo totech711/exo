@@ -1,3 +1,10 @@
+`DEMO=glove` (the default) reads all five sensors, calibrates them against the
+hand with Enter, and sends finger targets over XBee to the hand board (root
+`DEMO=fingers`); see [glove calibration](../context/glove-calibration.md).
+`DEMO=flex-cal` gives live ADC output for the PC scripts in
+[the calibration guide](../context/flex-calibration.md); `DEMO=flex` retains the
+previous angle demo.
+
 # XMC&trade; MCU: Empty application template
 
 This is a minimal starter application template for XMC&trade; MCU devices.

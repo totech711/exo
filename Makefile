@@ -105,6 +105,13 @@ IK_INPUT_MODE ?= cartesian
 # IK and direct-servo speed limit in whole degrees/second (10..240).
 ARM_SPEED_DEG_S ?= 60
 HAND_DURATION_MS ?= 5000
+HAND_CAL_FINGER ?= 2
+HAND_CAL_STEP_US ?= 50
+HAND_CAL_BOTH_DIRECTIONS ?= 1
+# DEMO=fingers (hand follows the glove board over XBee): most finger travel per
+# second (%, 10..2000), and how long fingers keep moving after the last packet (ms).
+FINGERS_SPEED_PCT_S ?= 200
+FINGERS_LINK_HOLD_MS ?= 250
 ARM_UART ?= XMC_UART1_CH0
 ARM_SERVO_ID ?= 2
 ARM_DURATION_MS ?= 4000
@@ -155,6 +162,13 @@ DEFINES+=ARM_POSITION_B=$(ARM_POSITION_B)
 endif
 else ifeq ($(DEMO),hand)
 DEFINES+=HAND_DURATION_MS=$(HAND_DURATION_MS)
+else ifeq ($(DEMO),hand-cal)
+DEFINES+=APP_HAND_CALIBRATION HAND_CAL_FINGER=$(HAND_CAL_FINGER)
+else ifeq ($(DEMO),calibration-hand)
+DEFINES+=APP_CALIBRATION_HAND HAND_CAL_FINGER=$(HAND_CAL_FINGER)
+DEFINES+=HAND_CAL_STEP_US=$(HAND_CAL_STEP_US) HAND_CAL_BOTH_DIRECTIONS=$(HAND_CAL_BOTH_DIRECTIONS)
+else ifeq ($(DEMO),fingers)
+DEFINES+=APP_FINGERS FINGERS_SPEED_PCT_S=$(FINGERS_SPEED_PCT_S) FINGERS_LINK_HOLD_MS=$(FINGERS_LINK_HOLD_MS)
 else ifeq ($(DEMO),rob)
 # XBEE_UART_HW comes from design.modus (USIC2 CH0, P5.0/P5.1)
 DEFINES+=APP_ROB_TEST
@@ -186,7 +200,7 @@ else
 $(error IK_INPUT_MODE must be cartesian or polar)
 endif
 else
-$(error DEMO must be hand, arm, rob, ik, track, sweep, or imu)
+$(error DEMO must be hand, hand-cal, calibration-hand, fingers, arm, rob, ik, track, sweep, or imu)
 endif
 
 # Select softfp or hardfp floating point. Default is softfp.

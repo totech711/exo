@@ -39,94 +39,20 @@
 
 #include "cybsp.h"
 #include "cy_utils.h"
+#include "flex_calibration.h"
 
-
-#include "xmc_uart.h"
-#include <stdint.h>
-#include <stdio.h>
-
-#define FLEX_ANGLE_OFFSET_X10  500   /* "flat" is really ~50 deg of flexion */
-
-#define LONG_FLEX_COUNT_FLAT   1850U
-#define SHORT_FLEX_COUNT_FLAT   2500U
-#define LONG_FLEX_COUNT_BENT_30DEG   2100U
-#define SHORT_FLEX_COUNT_BENT_30DEG   2700U
-#define LONG_FLEX_COUNT_BENT_60DEG   2300U
-#define SHORT_FLEX_COUNT_BENT_60DEG   2900U
-#define LONG_FLEX_COUNT_BENT_90DEG   2500U
-#define SHORT_FLEX_COUNT_BENT_90DEG   3100U
-
-// Printf support: port printf() to CYBSP_DEBUG_UART (from "Adding Printf Capability
-// to your XMC Application"). Needs -u _printf_float in LDFLAGS for %f to work.
-int _write(int file, char *ptr, int len)
-{
-    (void)file;
-    for (int i = 0; i < len; i++){
-        if (ptr[i] == '\n'){
-            XMC_UART_CH_Transmit(CYBSP_DEBUG_UART_HW, '\r');
-        }
-        XMC_UART_CH_Transmit(CYBSP_DEBUG_UART_HW, ptr[i]);
-    }
-    return len;
-}
-
-typedef struct { uint16_t count; uint8_t angle; } flex_point_t;
-
-static const flex_point_t long_cal[] = {
-    { 1800,  0 }, { 2000, 30 },{ 2100, 45 }, { 2250, 60 }, { 2400, 90 },
-};
-static const flex_point_t short_cal[] = {
-    { 2500,  0 }, { 2700, 30 }, { 2900, 60 }, { 3100, 90 },
-};
-#define LONG_CAL_N  (sizeof(long_cal)  / sizeof(long_cal[0]))
-#define SHORT_CAL_N (sizeof(short_cal) / sizeof(short_cal[0]))
-
-/* Map raw count -> angle in TENTHS of a degree (integer, no float printf). */
-static int flex_angle_x10(uint32_t raw, const flex_point_t *cal, size_t n)
-{
-    if (raw <= cal[0].count)     return cal[0].angle * 10;        /* at/under flat */
-    if (raw >= cal[n-1].count)   return cal[n-1].angle * 10;      /* at/over max   */
-    for (size_t i = 1; i < n; i++) {
-        if (raw < cal[i].count) {
-            int dcount = cal[i].count - cal[i-1].count;
-            int dangle = (cal[i].angle - cal[i-1].angle) * 10;   /* tenths */
-            int off    = (int)raw - cal[i-1].count;
-            return cal[i-1].angle * 10 + (off * dangle) / dcount;
-        }
-    }
-    return cal[n-1].angle * 10;
-}
+void flex_demo_run(void);
+void glove_run(void);
 
 int main(void)
 {
     cy_rslt_t result = cybsp_init();
     if (result != CY_RSLT_SUCCESS) { CY_ASSERT(0); }
-
-    XMC_VADC_GLOBAL_StartupCalibration(vadc_0_HW);
-    XMC_VADC_SCAN_CONFIG_t scan_cfg = {0};
-    XMC_VADC_GROUP_ScanInit(VADC_G0, &scan_cfg);
-    XMC_VADC_GROUP_ScanAddChannelToSequence(VADC_G0, 0);
-
-    for (;;)
-    {
-        XMC_VADC_GROUP_ScanTriggerConversion(VADC_G0);
-
-        uint32_t r;
-        do {
-            r = XMC_VADC_GROUP_GetDetailedResult(VADC_G0, 0);
-        } while ((r & (uint32_t)VADC_G_RES_VF_Msk) == 0U);
-
-        uint32_t value = r & (uint32_t)VADC_G_RES_RESULT_Msk;
-
-        /* This channel has the LONG sensor on it -> use long_cal */
-        int a10 = flex_angle_x10(value, long_cal, LONG_CAL_N);
-
-        printf("raw: %lu  angle: %d.%d deg\r\n",
-               (unsigned long)value, a10 / 10, a10 % 10);
-
-        for (volatile int i = 0; i < 100000; i++) { }
-    }
+#if defined(APP_GLOVE)
+    glove_run();
+#elif defined(APP_FLEX_CALIBRATION)
+    flex_calibration_run();
+#else
+    flex_demo_run();
+#endif
 }
-
-
-/* [] END OF FILE */

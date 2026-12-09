@@ -99,6 +99,57 @@ INCLUDES=
 # Add additional defines to the build process (without a leading -D).
 DEFINES=
 
+# glove (default): all five sensors, calibrated against the hand, sent over XBee
+# to the hand board (root DEMO=fingers). flex-cal: one sensor, read by the PC
+# script (context/flex-calibration.md). flex: the old angle display.
+DEMO ?= glove
+# DEMO=glove calibration: hand poses per direction (3..11), readings averaged
+# per pose (1..50), and the fewest ADC counts a sensor must change between open
+# and closed to be calibrated.
+FLEX_CAL_LEVELS ?= 7
+FLEX_CAL_SAMPLES ?= 10
+FLEX_MIN_SPAN ?= 100
+# DEMO=glove smoothing, above 0 up to 1: lower is smoother but slower, 1 is off.
+FLEX_EMA_ALPHA ?= 0.5
+# DEMO=glove calibration built in, and followed at startup: a file in
+# calibration/glove/ (saved there by scripts/glove-terminal.py). The default is
+# main.h, or else the first file there by name. Set it to another file's name to
+# start with that one, or to none to start uncalibrated.
+FLEX_CALIBRATION_DIR=../calibration/glove
+FLEX_CALIBRATION_FILE ?= $(notdir $(firstword $(wildcard $(FLEX_CALIBRATION_DIR)/main.h) \
+                          $(sort $(wildcard $(FLEX_CALIBRATION_DIR)/*.h))))
+FLEX_SENSOR_ID ?= 2
+FLEX_ADC_GROUP ?= VADC_G0
+FLEX_ADC_CHANNEL ?= 0
+FLEX_ADC_RESULT ?= 0
+FLEX_SAMPLES ?= 16
+FLEX_REPORT_MS ?= 100
+
+DEMO_LDFLAGS=
+ifeq ($(DEMO),glove)
+DEFINES+=APP_GLOVE FLEX_CAL_LEVELS=$(FLEX_CAL_LEVELS) FLEX_CAL_SAMPLES=$(FLEX_CAL_SAMPLES)
+DEFINES+=FLEX_MIN_SPAN=$(FLEX_MIN_SPAN) FLEX_EMA_ALPHA=$(FLEX_EMA_ALPHA)
+SOURCES+=../library/finger_packet.c
+INCLUDES+=../library
+ifneq ($(filter-out none,$(FLEX_CALIBRATION_FILE)),)
+ifeq ($(wildcard $(FLEX_CALIBRATION_DIR)/$(FLEX_CALIBRATION_FILE)),)
+$(error FLEX_CALIBRATION_FILE: no $(FLEX_CALIBRATION_FILE) in calibration/glove)
+endif
+# glove_track.c includes it as "glove/<name>", found through ../calibration.
+DEFINES+=FLEX_CALIBRATION_FILE='"glove/$(FLEX_CALIBRATION_FILE)"'
+INCLUDES+=../calibration
+endif
+# Float printing for the calibration line, and a bigger stack than the 2 KB default.
+DEMO_LDFLAGS=-u_printf_float -Wl,--defsym=stack_size=8192
+else ifeq ($(DEMO),flex-cal)
+DEFINES+=APP_FLEX_CALIBRATION FLEX_SENSOR_ID=$(FLEX_SENSOR_ID)
+DEFINES+=FLEX_ADC_GROUP=$(FLEX_ADC_GROUP) FLEX_ADC_CHANNEL=$(FLEX_ADC_CHANNEL) FLEX_ADC_RESULT=$(FLEX_ADC_RESULT)
+DEFINES+=FLEX_SAMPLES=$(FLEX_SAMPLES) FLEX_REPORT_MS=$(FLEX_REPORT_MS)
+SOURCES+=../library/calibration_terminal.c
+else ifneq ($(DEMO),flex)
+$(error DEMO must be glove, flex or flex-cal)
+endif
+
 # Select softfp or hardfp floating point. Default is softfp.
 VFP_SELECT=
 
@@ -121,7 +172,7 @@ CXXFLAGS=
 ASFLAGS=
 
 # Additional / custom linker flags.
-LDFLAGS=
+LDFLAGS=$(DEMO_LDFLAGS)
 
 # Additional / custom libraries to link in to the application.
 LDLIBS=
@@ -152,7 +203,7 @@ CY_APP_PATH=
 # the CY_GETLIBS_SHARED_PATH variable. The default location is one directory level
 # above the current app directory.
 # This is used with CY_GETLIBS_SHARED_NAME variable, which specifies the directory name.
-CY_GETLIBS_SHARED_PATH=../
+CY_GETLIBS_SHARED_PATH=../../
 
 # Directory name of the shared repo location.
 #

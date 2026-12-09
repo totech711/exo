@@ -196,6 +196,28 @@ screen -d -r SESSION_ID
 
 See [two-board debugging](dual-board-debug.md) for the full tracking test.
 
+### Hand and glove boards
+
+For the hand and glove (`python3 scripts/setup-dual-debug.py --pair glove`, then
+**Exo: Hand + Glove**), open one terminal tab per board. Calibrate and follow from
+the glove terminal (**c**, Enter at each pose, then Enter). See
+[glove calibration](glove-calibration.md).
+
+Glove board (probe 591215248), with the terminal that saves every calibration
+as a new file in `calibration/glove/` and loads a saved one with **l** (quit it
+with Ctrl+C). The glove starts following `calibration/glove/main.h` without
+Enter; see [saved calibrations](glove-calibration.md#saved-calibrations):
+
+```sh
+lsof -t /dev/cu.usbmodem0005912152481 | xargs kill; sleep 1; python3 scripts/glove-terminal.py
+```
+
+Hand board (probe 591215224, built from the root project with `DEMO=fingers`):
+
+```sh
+lsof -t /dev/cu.usbmodem0005912152241 | xargs kill; sleep 1; screen /dev/cu.usbmodem0005912152241 115200
+```
+
 ## Launch notes
 
 Use the launch option with the **Exo:** prefix. Its build task and debugger

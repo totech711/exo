@@ -4,8 +4,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-/* Millisecond clock on SysTick, for DEMO=track. XMC_Delay() does not use
-   SysTick. The clock stops while the debugger has the board paused. */
+/* Millisecond clock on SysTick, for DEMO=track and DEMO=fingers. XMC_Delay()
+   does not use SysTick. The clock stops while the debugger has the board paused. */
 
 // Start the clock. Call once after cybsp_init(). Returns false if it cannot start.
 bool arm_clock_init(void);

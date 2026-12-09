@@ -1,4 +1,4 @@
-#if defined(APP_TRACK)
+#if defined(APP_TRACK) || defined(APP_FINGERS)
 
 #include "arm_clock.h"
 #include "cybsp.h"
